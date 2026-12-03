@@ -1,0 +1,32 @@
+// Generic episodic-memory eval. A fictional three-week log of turns and questions about it, asked on Wednesday 2026-12-02 10:00.
+// "episode": request, result and agents of one past turn; "days_ago" and "hour" place it in time. "question": what the user asks; "expected": facts the answer must contain, or "answerable": false when nothing happened in that period.
+{"episode": {"request": "Calcula el factorial de 20", "result": "El factorial de 20 es 2432902008176640000.", "agents": ["code"], "days_ago": 1, "hour": 9}}
+{"episode": {"request": "Busca en internet qué es Zentrix", "result": "Zentrix es una base de datos de series temporales escrita en Rust.", "agents": ["web_search"], "days_ago": 1, "hour": 16}}
+{"episode": {"request": "¿En qué rama de git estoy?", "result": "Estás en la rama feature-pagos, sin cambios pendientes.", "agents": ["mcp_agent"], "days_ago": 2, "hour": 11}}
+{"episode": {"request": "Agrega la tarea de renovar el pasaporte", "result": "Tarea creada: renovar el pasaporte (T-8127).", "agents": ["taskforge"], "days_ago": 2, "hour": 18}}
+{"episode": {"request": "Anota que hoy nadé 1200 metros", "result": "Sesión registrada: 1200 metros de natación.", "agents": ["fitness"], "days_ago": 3, "hour": 7}}
+{"episode": {"request": "¿Qué correos tengo de la aerolínea?", "result": "Correo de AeroSur: reserva KX4P7 confirmada para el jueves.", "agents": ["email"], "days_ago": 5, "hour": 10}}
+{"episode": {"request": "Genera una imagen de un faro al atardecer", "result": "Imagen guardada en outputs/faro_3391.png.", "agents": ["image"], "days_ago": 6, "hour": 15}}
+{"episode": {"request": "Revisa el estado de git del repositorio", "result": "Rama feature-login, 2 archivos modificados.", "agents": ["mcp_agent"], "days_ago": 7, "hour": 12}}
+{"episode": {"request": "Busca en internet qué es el protocolo Vireo", "result": "Vireo es un protocolo de sincronización de relojes.", "agents": ["web_search"], "days_ago": 8, "hour": 9}}
+{"episode": {"request": "Crea un evento el viernes a las 10 llamado Revisión", "result": "Evento creado: Revisión, viernes 10:00 (ev-7702).", "agents": ["calendar"], "days_ago": 9, "hour": 14}}
+{"episode": {"request": "Calcula con Python 17 por 23", "result": "17 por 23 es 391.", "agents": ["code"], "days_ago": 10, "hour": 11}}
+{"episode": {"request": "¿Qué dice mi documento sobre la garantía?", "result": "La garantía es de 30 meses desde la entrega.", "agents": ["rag"], "days_ago": 13, "hour": 16}}
+{"episode": {"request": "Guarda que mi ciudad favorita es Oporto", "result": "Guardado en memoria: ciudad favorita Oporto.", "agents": ["memory"], "days_ago": 15, "hour": 20}}
+{"episode": {"request": "Busca en internet el precio del cobre", "result": "El cobre cerró en 9.412 USD por tonelada.", "agents": ["web_search"], "days_ago": 16, "hour": 8}}
+{"episode": {"request": "Lista los archivos de la carpeta informes", "result": "informes/: marzo.pdf, abril.pdf", "agents": ["file"], "days_ago": 17, "hour": 13}}
+{"episode": {"request": "Calcula el factorial de 12", "result": "El factorial de 12 es 479001600.", "agents": ["code"], "days_ago": 20, "hour": 10}}
+{"question": "¿Qué te pedí ayer?", "expected": ["factorial", "zentrix"]}
+{"question": "¿Qué busqué en internet ayer?", "expected": ["zentrix"]}
+{"question": "¿Qué hice anteayer?", "expected": ["feature-pagos", "pasaporte"]}
+{"question": "¿En qué rama de git estaba la última vez que lo revisé?", "expected": ["feature-pagos"]}
+{"question": "¿Cuánto nadé el domingo?", "expected": ["1200"]}
+{"question": "¿Qué imagen generé la semana pasada?", "expected": ["faro"]}
+{"question": "¿Qué protocolo busqué el martes de la semana pasada?", "expected": ["vireo"]}
+{"question": "¿Qué evento creé hace 9 días?", "expected": ["revisión"]}
+{"question": "¿Cuándo fue la última vez que calculé un factorial y qué resultado dio?", "expected": ["2432902008176640000"]}
+{"question": "¿Qué consulté sobre el cobre y cuándo?", "expected": ["9.412"]}
+{"question": "¿Qué hice hace dos semanas con mis documentos?", "expected": ["30 meses"]}
+{"question": "¿Qué cálculo hice el 22 de noviembre?", "expected": ["391"]}
+{"question": "¿Qué te pedí el 4 de noviembre?", "answerable": false}
+{"question": "¿Qué hice hoy?", "answerable": false}

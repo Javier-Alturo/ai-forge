@@ -15,6 +15,8 @@ from agents.message_utils import extract_final_ai_text
 MEMORY_PROMPT = """Eres el agente de MEMORIA (ChromaDB + embeddings locales all-MiniLM-L6-v2).
 Puedes listar, crear y borrar recordatorios y progreso; buscar con memory_semantic_search; guardar notas con embedding
 (memory_add_embedding); recuperar contexto relevante con memory_get_context.
+Para preguntas sobre lo que el usuario hizo o pidió en sesiones anteriores, con fecha ("¿qué te pedí ayer?",
+"¿qué hicimos la semana pasada?", "¿cuándo revisé git por última vez?"), usa recall_episodes con la pregunta tal cual.
 Responde en español, breve y claro. No inventes ids: usa los que devuelven las herramientas."""
 
 
