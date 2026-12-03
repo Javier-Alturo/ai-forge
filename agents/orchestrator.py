@@ -21,7 +21,8 @@ from agents.subagent_runner import get_model_router, invoke_subagent
 from core.external_content import guard_messages
 from core.request_splitter import split_request
 from core.tool_call_repair import repair_message
-from core.tool_policy import blocked_action, gate_calls
+from core.tool_policy import BLOCKED_TOOL_NAME, blocked_action, gate_calls
+from core.tool_policy import label as tool_label
 from observability.tracing import with_tracing
 
 # Alias de compatibilidad (tests y código antiguo usan los nombres privados)
@@ -143,6 +144,33 @@ def _run_memory_gate(user_text: str, response_text: str) -> None:
         a2a_log("orchestrator", "memory_gate", "error", str(e))
 
 
+def _turn_agents(messages: list) -> tuple[list[str], str]:
+    """Agents called since the last user message, and "blocked" if the taint policy stopped one."""
+    last_user = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1)
+    names = [call["name"] for m in messages[last_user + 1:] for call in (getattr(m, "tool_calls", None) or [])]
+    agents = [tool_label(name) for name in names if name != BLOCKED_TOOL_NAME]
+    return agents, "blocked" if BLOCKED_TOOL_NAME in names else "ok"
+
+
+def _streamed_turn_agents(app, config: dict) -> tuple[list[str], str]:
+    """`_turn_agents` for a streamed turn, read from the checkpoint once the stream has finished."""
+    try:
+        return _turn_agents(app.get_state(config).values.get("messages") or [])
+    except Exception:  # the answer is already out; a missing agent list must not break the stream
+        log.exception("Could not read the turn's agents for the episode log")
+        return [], "ok"
+
+
+def _record_episode(request: str, answer: str, agents: list[str], status: str) -> None:
+    """Episodic memory (agents/memory/episodes.py): runs in the background after each turn."""
+    try:
+        from agents.memory.episodes import record_episode
+
+        record_episode(request, answer, agents, status)
+    except Exception:  # background thread: log and move on
+        log.exception("Recording the episode failed")
+
+
 def _independent_tasks(user_text: str) -> list[str]:
     """The request as independent tasks (core/request_splitter.py). Each one is run as its own turn
     on the same thread, because the local model is unreliable when one message needs several agents."""
@@ -169,9 +197,11 @@ def run_turn(user_text: str, thread_id: str = "default") -> AIMessage:
     )
     answers = []
     for task in _independent_tasks(user_text.strip()):
+        agents, status = [], "error"
         try:
             final = app.invoke({"messages": [HumanMessage(content=task)]}, config=config)
             answers.append(extract_final_ai_text(final) or "(sin respuesta)")
+            agents, status = _turn_agents(final.get("messages") or [])
         except GraphRecursionError:
             a2a_log("orchestrator", "cli", "error", "Límite de recursión alcanzado (loops infinitos evitados).")
             answers.append("Error: Alcanzé el límite máximo de pasos de pensamiento para esta solicitud. Por favor, sé más específico o simplifica tu petición.")
@@ -179,6 +209,7 @@ def run_turn(user_text: str, thread_id: str = "default") -> AIMessage:
             log.warning("Ollama aborted the turn: %s", e)
             a2a_log("orchestrator", "cli", "error", str(e))
             answers.append(MODEL_ERROR_MESSAGE)
+        _start_background(_record_episode, task, answers[-1], agents, status)
     body = "\n\n".join(answers)
 
     # MemoryGate: evaluar el turno en background sin bloquear la respuesta al usuario
@@ -219,6 +250,7 @@ async def arun_turn_stream(user_text: str, thread_id: str = "default") -> AsyncG
         if position:
             full_response.append("\n\n")
             yield "\n\n"
+        task_start, status = len(full_response), "error"
         try:
             async for chunk in app.astream(
                 {"messages": [HumanMessage(content=task)]},
@@ -232,6 +264,7 @@ async def arun_turn_stream(user_text: str, thread_id: str = "default") -> AsyncG
                 for text in _text_parts(getattr(msg, "content", None)):
                     full_response.append(text)
                     yield text
+            status = "ok"
         except GraphRecursionError:
             a2a_log("orchestrator", "dashboard", "error", "Límite de recursión alcanzado.")
             yield "\n\nError: Alcanzé el límite máximo de pasos de pensamiento. Intenta de nuevo."
@@ -239,6 +272,8 @@ async def arun_turn_stream(user_text: str, thread_id: str = "default") -> AsyncG
             log.warning("Ollama aborted the turn: %s", e)
             a2a_log("orchestrator", "dashboard", "error", str(e))
             yield f"\n\n{MODEL_ERROR_MESSAGE}"
+        agents, status = _streamed_turn_agents(app, config) if status == "ok" else ([], status)
+        _start_background(_record_episode, task, "".join(full_response[task_start:]), agents, status)
 
     # MemoryGate: evaluar el turno completo en background después del stream
     if full_response:

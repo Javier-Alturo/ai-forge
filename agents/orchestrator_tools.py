@@ -31,7 +31,8 @@ SUBAGENTS: list[tuple[str, str, str]] = [
     ("memory", "agents.memory_agent:get_memory_agent",
      "Memoria a largo plazo del usuario. Úsalo para GUARDAR algo ('recuerda que', 'acuérdate de', "
      "'ten presente', 'guarda que') y para RECUPERAR lo guardado ('¿qué recuerdas de...?', "
-     "'¿qué sabes de mis...?', '¿qué te conté sobre...?'). No es para la conversación actual."),
+     "'¿qué sabes de mis...?', '¿qué te conté sobre...?') y para el HISTORIAL de sesiones anteriores ('¿qué te pedí ayer?', "
+     "'¿qué hicimos la semana pasada?', '¿cuándo revisé git por última vez?'). No es para la conversación actual."),
     ("code", "agents.code_agent_graph:get_code_agent",
      "Escribe y EJECUTA código Python. Úsalo cuando el usuario pida un script, un programa, una función, "
      "'calcula con Python', 'ejecuta', 'corre'. Para redes neuronales o PyTorch usa el agente de redes."),

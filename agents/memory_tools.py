@@ -71,6 +71,8 @@ def memory_get_context(query: str, n: int = 6) -> str:
 
 
 def get_memory_tools():
+    from agents.memory.episodes import recall_episodes
+
     return [
         memory_list_all,
         memory_add_reminder,
@@ -80,4 +82,5 @@ def get_memory_tools():
         memory_semantic_search,
         memory_add_embedding,
         memory_get_context,
+        recall_episodes,
     ]
