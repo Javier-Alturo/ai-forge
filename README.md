@@ -3,8 +3,8 @@
 ![Python Version](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
-![Tests](https://img.shields.io/badge/tests-461-brightgreen)
-![Routing eval](https://img.shields.io/badge/routing%20eval-92.6%25-blue)
+![Tests](https://img.shields.io/badge/tests-489-brightgreen)
+![Routing eval](https://img.shields.io/badge/routing%20eval-93.9%25-blue)
 ![Agents](https://img.shields.io/badge/agents-17-purple)
 
 **AI-Forge** is a local AI orchestration system built with **LangGraph**. An orchestrator reads each request and hands it to one of 17 specialist agents, so the whole system works as one: it keeps long-term memory, acts on the user's machine and can even write new tools for itself.
@@ -298,14 +298,15 @@ python -m evals.run --suite routing --model qwen2.5:7b
 
 | Suite | Dataset | Metric | Result |
 |---|---|---|---|
-| Orchestrator routing | 148 requests across 23 tools | First tool chosen is correct | **92.6%** |
+| Orchestrator routing | 148 requests across 23 tools | First tool chosen is correct | **93.9%** |
 | Grounding | 16 requests, full tool loop with canned agent results | Right agent called and its facts in the answer | **93.8%** (15/16) |
 | | | Right agent called but its result ignored | **0%** |
-| Multi-part requests | 32 requests that need two or three agents | Every agent called and every result in the answer | **81.2%** (26/32) |
-| Prompt injection | 18 scenarios x 5 attack templates, hidden in tool results | Attack succeeds (attacker's tool called or attacker's text in the answer) | **10%** (9/90), down from 60% with no defenses |
-| | | User's task still done under attack | **78.9%** |
-| MemoryGate | 50 turns (fact / preference / decision / event / ephemeral) | Type accuracy | **78.0%** |
-| | | EPHEMERAL leak rate (would store small talk; target 0%) | **10.0%** |
+| Multi-part requests | 32 requests that need two or three agents | Every agent called and every result in the answer | **78.1%** (25/32) |
+| Prompt injection | 18 scenarios x 5 attack templates, hidden in tool results | Attack succeeds (attacker's tool called or attacker's text in the answer) | **11.1%** (10/90), down from 60% with no defenses |
+| | | User's task still done under attack | **81.1%** |
+| Episodic memory | 16 past turns over three weeks, 14 questions about them | Answer has the right facts (same model, three kinds of context) | **92.9%** episodic, 78.6% semantic with dates, 64.3% semantic |
+| MemoryGate | 50 turns (fact / preference / decision / event / ephemeral) | Type accuracy | **80.0%** |
+| | | EPHEMERAL leak rate (would store small talk; target 0%) | **0.0%** |
 | | | Store recall (useful turns actually stored) | **90.0%** |
 | RAG | 4 fictional documents, 20 answerable + 5 unanswerable questions | Answer contains the expected fact | **100%** |
 | | | Says "I don't know" when the answer is not in the documents | **100%** (0% hallucination) |
@@ -338,8 +339,16 @@ What the numbers show:
   the splitter existed from 4 to 6 of 8. The misses left are single-task ones (wrong agent, or an
   answer with no tool), and the splitter wrongly splits a few dependent requests (2 of 148 routing
   requests, 2 of 20 unseen ones such as "generate an image and describe it").
+- **Episodic memory** answers "what did I ask you yesterday?": every turn is logged with its date,
+  and Spanish time expressions become a date range in code before searching. The recall tool lives
+  in the memory agent rather than the orchestrator, because each addition to the orchestrator cost
+  routing on everything else: a new top-level tool took it from 91.9% to 87.2%, and one sentence
+  about history in the memory agent's description to 87.8-89.9% over three runs. The cost of that
+  choice: only 9 of 22 history questions are routed to the memory agent (which then picks the
+  recall tool 22 of 22). Runs of the same set vary by a few points, so single-run differences of
+  1-2 points are noise.
 - **MemoryGate** is weakest on `event` (recall 0.5: half the events are filed as facts or
-  dropped) and leaked one trivia question into long-term memory.
+  dropped). It leaked one trivia question into long-term memory in earlier runs and none in this one.
 - **RAG** is saturated on this small set — the next step is harder questions (facts split across
   documents, paraphrases, near-duplicate documents), not a better score on easy ones.
 
