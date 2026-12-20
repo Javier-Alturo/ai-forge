@@ -5,9 +5,9 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Tests](https://img.shields.io/badge/tests-489-brightgreen)
 ![Routing eval](https://img.shields.io/badge/routing%20eval-93.9%25-blue)
-![Agents](https://img.shields.io/badge/agents-17-purple)
+![Agents](https://img.shields.io/badge/agents-20-purple)
 
-**AI-Forge** is a local AI orchestration system built with **LangGraph**. An orchestrator reads each request and hands it to one of 17 specialist agents, so the whole system works as one: it keeps long-term memory, acts on the user's machine and can even write new tools for itself.
+**AI-Forge** is a local AI orchestration system built with **LangGraph**. An orchestrator reads each request and hands it to one of 20 specialist agents, so the whole system works as one: it keeps long-term memory, acts on the user's machine and can even write new tools for itself.
 
 It is designed to run on local models through Ollama, with an optional cloud fallback.
 
@@ -85,9 +85,12 @@ The orchestrator has a team of specialists, all inheriting from `AgentBase`:
 12. **SkillForge Agent** — writes and saves new tools with automatic backup and rollback.
 13. **Image Agent** — generates images with Stable Diffusion v1.5 (local diffusers).
 14. **Voice Agent** — real-time speech transcription with local Whisper.
-15. **Calendar / Email Agents** — Gmail and Google Calendar with full OAuth2.
-16. **Brain Agent** — analyzes recent Obsidian notes and generates weekly insights.
-17. **Web Search Agent** — real-time DuckDuckGo search, with the option to save findings to memory.
+15. **Calendar Agent** — reads, creates and deletes Google Calendar events with OAuth2.
+16. **Email Agent** — lists and searches Gmail with OAuth2 (read-only).
+17. **Brain Agent** — analyzes recent Obsidian notes and generates weekly insights.
+18. **Web Search Agent** — real-time DuckDuckGo search, with the option to save findings to memory.
+19. **TaskForge Agent** — tasks, long-term goals, habits, reminders and weekly metrics.
+20. **Morning Briefing Agent** — daily report with weather, calendar, email, news and tasks.
 
 ---
 
@@ -572,7 +575,7 @@ git push origin feat/my-agent
 ## 🗺️ Roadmap
 
 ### ✅ Done
-- Main orchestrator with LangGraph ReAct and 17 specialist agents
+- Main orchestrator with LangGraph ReAct and 20 specialist agents
 - Self-programming system (SkillForge) with automatic backup/rollback and AST validation
 - Persistent semantic memory with ChromaDB and MemoryGate (LLM classification)
 - MCP integration with GitHub CI/CD (Windows workarounds)
