@@ -59,7 +59,7 @@ def test_hung_agent_returns_after_hard_timeout(cfg):
     elapsed = time.monotonic() - start
     release.set()
     assert "superó el tiempo máximo" in out
-    # 2 attempts x 0.5s hard timeout; before the fix this blocked until the agent finished (30s).
+    # One attempt x 0.5s hard timeout; before the fix this blocked until the agent finished (30s).
     assert elapsed < 5
 
 
@@ -79,3 +79,58 @@ def test_error_after_all_attempts(cfg):
     out = runner.invoke_subagent("x", lambda: agent, "task")
     assert out.startswith("Error en agente x") and "caído" in out
     assert agent.calls == runner.MAX_ATTEMPTS
+
+
+def test_timeout_is_not_retried(cfg):
+    release = threading.Event()
+    agent = FakeAgent(lambda n: release.wait(5) and _reply("tarde"))
+    out = runner.invoke_subagent("slow", lambda: agent, "crea un evento")
+    release.set()
+    assert agent.calls == 1
+    assert "no la repitas" in out
+
+
+def test_timed_out_agent_starts_no_more_tools(cfg):
+    """The real LangGraph loop: the tool in progress finishes, the next one never starts."""
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage
+    from langchain_core.tools import tool
+    from langgraph.prebuilt import create_react_agent
+
+    release, finished, ran = threading.Event(), threading.Event(), []
+
+    @tool
+    def slow_read() -> str:
+        """Slow."""
+        release.wait(10)
+        return "leído"
+
+    @tool
+    def create_event() -> str:
+        """Acts."""
+        ran.append("event")
+        return "creado"
+
+    class Model(FakeMessagesListChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    def call(name):
+        return AIMessage(content="", tool_calls=[{"name": name, "args": {}, "id": name}])
+
+    graph = create_react_agent(
+        Model(responses=[call("slow_read"), call("create_event"), AIMessage(content="fin")]), [slow_read, create_event]
+    )
+
+    class Agent:
+        def invoke(self, payload, config=None):
+            try:
+                return graph.invoke(payload, config=config)
+            finally:
+                finished.set()
+
+    out = runner.invoke_subagent("calendar", Agent, "task")
+    release.set()
+    assert finished.wait(10)
+    assert "superó el tiempo máximo" in out
+    assert ran == []
