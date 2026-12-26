@@ -11,6 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from core.sandbox.resource_governor import ResourceLimits, build_limits
 from core.sandbox.runtime_guard import build_guard
 
 
@@ -25,10 +26,18 @@ class ProcessRunner:
     - Archivos temporales eliminados después de la ejecución
     """
 
-    def __init__(self, workspace_dir: Path, timeout: int = 30):
+    def __init__(
+        self,
+        workspace_dir: Path,
+        timeout: int = 30,
+        limits: ResourceLimits | None = None,
+        allow_internet: bool = False,
+    ):
         self.workspace = workspace_dir
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.timeout = timeout
+        self.limits = limits or ResourceLimits()
+        self.allow_internet = allow_internet
 
     def run(self, code: str) -> dict:
         """
@@ -108,8 +117,8 @@ class ProcessRunner:
         """
         workspace_escaped = str(self.workspace).replace("\\", "\\\\")
         indented = self._indent(code)
-        # CAPA 5: audit hook instalado antes de cualquier línea del código generado
-        guard = build_guard(str(self.workspace))
+        # CAPA 4 (límites) y CAPA 5 (audit hook), antes de cualquier línea del código generado
+        guard = build_limits(self.limits) + build_guard(str(self.workspace), self.allow_internet)
         return guard + f"""\
 import sys
 import os

@@ -5,7 +5,7 @@ NINGÚN agente debe invocar código directamente.
 TODO el código pasa por aquí. Sin excepción.
 
 Flujo:
-    código_raw → ASTValidator → aprobado? → ProcessRunner → resultado
+    código_raw → ASTValidator → aprobado? → ProcessRunner (con límites y audit hook) → resultado
                               → rechazado? → retorna error con violaciones
 """
 
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from core.sandbox.ast_validator import ASTValidator
 from core.sandbox.process_runner import ProcessRunner
-from core.sandbox.resource_governor import ResourceGovernor, ResourceLimits
+from core.sandbox.resource_governor import ResourceLimits
 
 # Workspace aislado donde se ejecutan los scripts temporales
 _DEFAULT_WORKSPACE = Path(__file__).parent.parent.parent / "data" / "sandbox_workspace"
@@ -39,16 +39,16 @@ class SandboxManager:
         workspace = Path(cfg.get("sandbox_workspace", str(_DEFAULT_WORKSPACE)))
 
         self.validator = ASTValidator()
-        self.runner = ProcessRunner(
-            workspace_dir=workspace,
-            timeout=cfg.get("execution_timeout", 30),
-        )
         limits = ResourceLimits(
             max_cpu_seconds=cfg.get("max_cpu_seconds", 30),
             max_memory_mb=cfg.get("max_memory_mb", 512),
             max_file_size_mb=cfg.get("max_file_size_mb", 50),
         )
-        self.governor = ResourceGovernor(limits)
+        self.runner = ProcessRunner(
+            workspace_dir=workspace,
+            timeout=cfg.get("execution_timeout", 30),
+            limits=limits,
+        )
 
     def execute(self, code: str, requester_agent: str = "unknown") -> dict:
         """

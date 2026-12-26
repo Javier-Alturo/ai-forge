@@ -11,7 +11,8 @@ Policy (fail-closed):
   - delete / rename / mkdir: only inside the workspace.
   - process creation, registry writes: always blocked. (ctypes stays allowed at runtime so
     numpy/matplotlib can load their DLLs; generated code cannot import ctypes: CAPA 2.)
-  - network: only loopback (localhost).
+  - network: only loopback (localhost). With allow_internet=True (SkillForge tools) it is the
+    opposite: public addresses only, so a tool cannot reach Ollama, the dashboard or the LAN.
 """
 
 from __future__ import annotations
@@ -20,7 +21,8 @@ GUARD_TEMPLATE = r'''
 import os as _g_os
 import sys as _g_sys
 
-def _g_install(workspace):
+def _g_install(workspace, internet):
+    import ipaddress
     real = _g_os.path.realpath
     ws = _g_os.path.normcase(real(workspace))
     roots = {_g_sys.prefix, _g_sys.base_prefix, _g_sys.exec_prefix}
@@ -46,6 +48,14 @@ def _g_install(workspace):
             return False
         return any(p == r or p.startswith(r.rstrip(_g_os.sep) + _g_os.sep) for r in allowed)
 
+    def host_allowed(host):
+        if not internet:
+            return host in loopback
+        try:
+            return ipaddress.ip_address(str(host).split("%")[0]).is_global
+        except ValueError:
+            return False
+
     def deny(what):
         raise PermissionError("[sandbox] blocked: " + what)
 
@@ -67,22 +77,22 @@ def _g_install(workspace):
                 if isinstance(a, (str, bytes)) or hasattr(a, "__fspath__"):
                     if not inside(a, (ws,)):
                         deny(event + " outside workspace")
-        elif event == "socket.connect":
+        elif event in ("socket.connect", "socket.sendto"):
             addr = args[1] if len(args) > 1 else None
             host = addr[0] if isinstance(addr, tuple) and addr else addr
-            if host not in loopback:
+            if not host_allowed(host):
                 deny("network connection to " + str(host))
         elif event == "socket.getaddrinfo":
-            if args and args[0] not in loopback:
+            if args and not internet and args[0] not in loopback:
                 deny("DNS lookup of " + str(args[0]))
 
     _g_sys.addaudithook(hook)
 
-_g_install(__WORKSPACE__)
+_g_install(__WORKSPACE__, __INTERNET__)
 del _g_install
 '''
 
 
-def build_guard(workspace: str) -> str:
+def build_guard(workspace: str, allow_internet: bool = False) -> str:
     """Return the guard source with the workspace path embedded as a literal."""
-    return GUARD_TEMPLATE.replace("__WORKSPACE__", repr(str(workspace)))
+    return GUARD_TEMPLATE.replace("__INTERNET__", repr(bool(allow_internet))).replace("__WORKSPACE__", repr(str(workspace)))
