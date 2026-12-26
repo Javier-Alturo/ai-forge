@@ -23,7 +23,7 @@ LIVE_HTML = (ROOT / "dashboard" / "live.html").read_text(encoding="utf-8")
 
 
 def test_live_page_is_served():
-    response = TestClient(app).get("/live")
+    response = TestClient(app, base_url="http://127.0.0.1:8000").get("/live")
     assert response.status_code == 200
     assert "/ws/logs" in response.text and "/ws/chat/" in response.text
 
