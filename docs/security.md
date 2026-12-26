@@ -15,19 +15,20 @@ one is controlled.
 | 5 | Gmail / Google Calendar API | Email search queries, calendar events | Gmail is read-only (`gmail.readonly`); no send tool exists. Old tokens with send/modify scopes are refused and trigger re-consent. Token in `token.json` (git-ignored). |
 | 6 | Web search (DuckDuckGo) and lead scraper (DuckDuckGo, Reddit, LinkedIn) | Search queries written by the LLM | Queries may contain user text; avoid personal data in search prompts. No credentials sent. |
 | 7 | Weather and RSS feeds | City name; plain GET requests | No personal data. |
-| 8 | SkillForge-generated tools | Whatever the generated code requests | AST validation + import allowlist + sandboxed process (`core/sandbox/`). `requests`/`httpx` are allowed, so generated tools can reach the network. |
+| 8 | SkillForge-generated tools | Whatever the generated code requests | AST validation + import allowlist, then loaded and run only in the sandboxed process (`core/sandbox/tool_runner.py`), never in the main one. They can reach public internet addresses, but not this machine or the local network. |
 | 9 | ChromaDB telemetry | Anonymous usage events | Disabled (`agents/chroma_client.py`). |
 | 9b | LangFuse traces | Prompts, answers, tool calls | Self-hosted on 127.0.0.1 (`observability/`); the tracer refuses non-local hosts; LangFuse product telemetry disabled. |
 | 10 | Hugging Face Hub | Model downloads (no user data) | Set `HF_HUB_OFFLINE=1` once models are cached. |
 | 11 | GitHub Actions | Nothing: CI runs Ruff, tests and evals with fake or local models only | The PR workflows that sent diffs to OpenAI / Groq were removed. |
 
-The dashboard binds to `127.0.0.1` only.
+The dashboard binds to `127.0.0.1` only, and refuses HTTP requests and WebSockets that come from another
+site (`dashboard/local_origin.py`): without that check, any web page open in the browser could use the agent.
 
 ## Local actions (what an agent can do on this machine)
 
 | Capability | Default | Control |
 |---|---|---|
-| Generated Python (code / neural-network agents) | Sandboxed | AST deny-list + import allowlist + isolated process + **runtime audit hook** (`core/sandbox/runtime_guard.py`): writes only in the sandbox workspace, reads only workspace + Python install, no process creation, network to localhost only. |
+| Generated Python (code / neural-network agents) | Sandboxed | AST deny-list + import allowlist + isolated process + **runtime audit hook** (`core/sandbox/runtime_guard.py`): writes only in the sandbox workspace, reads only workspace + Python install, no process creation, network to localhost only. **Limits** (`core/sandbox/resource_governor.py`): memory, CPU time and file size (Linux/macOS); memory, CPU time and one process (Windows Job Object). |
 | File agent | `data/agent_workspace` only | `core/fs_policy.py`: paths must be under `AIFORGE_FILE_ROOTS`; `.env`, tokens, keys, `.git`, `.ssh` and session folders are always denied. |
 | Obsidian agent | Vault only | Note paths cannot escape the vault (`..` refused). |
 | Computer use | Look-only | Click / type / open apps need `AIFORGE_ALLOW_COMPUTER_USE=1`; apps limited to `AIFORGE_ALLOWED_APPS` names. |
@@ -36,6 +37,10 @@ The dashboard binds to `127.0.0.1` only.
 
 Residual risk: with computer use enabled, an agent can still type into any window. Enable it only
 while supervising.
+
+Timeouts: an agent past its hard timeout starts no further tool or model call and is not retried, but the
+step already in progress can still finish. An agent that fails with an *error* is retried once, so an
+action done before the error can be repeated.
 
 ## Prompt injection (what the agent reads)
 
