@@ -10,7 +10,7 @@ from typing import Any, AsyncGenerator
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.errors import GraphRecursionError
-from langgraph.prebuilt import create_react_agent
+from langgraph.prebuilt import ToolNode, create_react_agent
 from ollama import ResponseError
 
 from agents.a2a_log import a2a_log
@@ -62,6 +62,13 @@ Para saludos o preguntas triviales, responde directamente sin herramientas.
 Si delegas, sintetiza la respuesta final."""
 
 
+def _tool_error(exc: Exception) -> str:
+    """A failing tool becomes a result the model can report. Raised, it would lose the whole answer and
+    leave the conversation with an unanswered tool call, which breaks its next turns too."""
+    log.error("Orchestrator tool failed", exc_info=exc)
+    return f"Error en la herramienta: {str(exc)[:300]}. No la repitas: dile al usuario qué falló."
+
+
 def get_orchestrator_graph():
     global _ORCHESTRATOR
     if _ORCHESTRATOR is None:
@@ -77,7 +84,7 @@ def get_orchestrator_graph():
 
         _ORCHESTRATOR = create_react_agent(
             llm,
-            tools=base_tools,
+            tools=ToolNode(base_tools, handle_tool_errors=_tool_error),
             prompt=ORCH_PROMPT,
             name="orchestrator_agent",
             checkpointer=_CHECKPOINTER,
