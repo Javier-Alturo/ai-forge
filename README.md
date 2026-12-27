@@ -16,11 +16,11 @@ It is designed to run on local models through Ollama, with an optional cloud fal
 ## ✨ Key Features
 
 - **Agent orchestration:** a main orchestrator evaluates the user's request and routes it to the right specialist (Memory, RAG, File, GitHub, MCP, Marketing and more). Each agent gets only the context it needs, which keeps the LLM focused.
-- **Self-programming (SkillForge Agent):** if you ask for something AI-Forge can't do yet, the SkillForge Agent writes the Python tool, validates it with the AST validator, backs up the current tools and saves the new one, with automatic rollback if anything fails.
+- **Self-programming (SkillForge Agent):** if you ask for something AI-Forge can't do yet, the SkillForge Agent writes the Python tool, validates it with the AST validator, loads it in the sandbox, backs up the current tools and saves the new one. If it does not load, nothing is saved. Generated tools always run in the sandboxed process, never in the main one.
 - **Second brain (Obsidian Agent):** reads your Obsidian vault, analyzes recent notes and generates weekly reports.
 - **Model Context Protocol (MCP Agent):** full integration with FastMCP servers running in persistent threads. It creates commits and pull requests straight from the chat and works around Windows Credential Manager lockups.
 - **Semantic memory with MemoryGate:** ChromaDB and LlamaIndex give the system long-term memory. MemoryGate classifies every conversation turn before saving it, so the database doesn't fill up with noise.
-- **4-layer security sandbox:** all LLM-generated code goes through AST validator → import allowlist → isolated process → resource limits before it runs. On top of that, a runtime audit hook blocks writes, processes and network access outside the sandbox (see docs/security.md).
+- **4-layer security sandbox:** all LLM-generated code goes through AST validator → import allowlist → isolated process → resource limits (memory, CPU, file size) before it runs. On top of that, a runtime audit hook blocks writes, processes and network access outside the sandbox (see docs/security.md).
 - **Local first (100% private):** built to run on local models such as `qwen2.5:14b` through Ollama. A ModelRouter with a circuit breaker can fall back to the cloud if you enable it.
 - **WhatsApp daily sync:** reads your latest WhatsApp Web message with Playwright (for example, *"worked out and read 20 pages"*), uses the local model to work out which daily habits you completed, updates the RPG-style habit tracker, writes a daily log to Obsidian and sends a report with the XP earned back to the chat.
 
@@ -61,7 +61,7 @@ User writes a prompt
 ### Routing principles
 
 - **Clean context per agent:** no sub-agent sees the whole conversation. Each one gets a specific sub-prompt with its exact task.
-- **Structured fallback:** if an agent fails, the orchestrator receives a structured error and can retry, rephrase or report back to the user without hanging.
+- **Structured fallback:** if an agent fails, the orchestrator receives a structured error and can retry, rephrase or report back to the user without hanging. An agent that times out is stopped before its next step and is not retried, so an action is not repeated.
 - **No cycles:** the LangGraph graph is acyclic. Agents never call each other directly; everything goes through the orchestrator.
 - **ModelRouter with circuit breaker:** if Ollama fails 3 times in a row, the router can escalate to the cloud automatically (off by default, for privacy).
 
@@ -168,9 +168,9 @@ Each agent exposes tools to the orchestrator with LangChain's `@tool` decorator.
 ### 🛠️ SkillForge Agent (`skillforge_tools.py`)
 | Tool | Description | Parameters |
 |------|-------------|------------|
-| `skillforge_save_tool` | Validates, backs up and saves a new tool in `dynamic_tools.py` | `python_code: str` |
+| `skillforge_save_tool` | Validates, tests in the sandbox, backs up and saves a new tool in `dynamic_tools.py` | `python_code: str` |
 | `skillforge_list_history` | Lists the version history of `dynamic_tools.py` | — |
-| `skillforge_rollback` | Reverts to the last backup after explicit confirmation | `confirm: str` |
+| `skillforge_rollback` | Goes back one version each time, after explicit confirmation | `confirm: str` |
 
 ### 🤖 MCP Agent (dynamic tools through FastMCP)
 | Tool | Description | Parameters |
@@ -466,7 +466,8 @@ ai-forge/
 │       ├── ast_validator.py      # LAYER 1: AST analysis
 │       ├── import_allowlist.py   # LAYER 2: module allowlist
 │       ├── process_runner.py     # LAYER 3: isolated process (locked CWD + clean env)
-│       └── resource_governor.py  # LAYER 4: CPU / RAM / time limits
+│       ├── resource_governor.py  # LAYER 4: CPU / RAM / file size limits
+│       └── tool_runner.py        # Runs SkillForge tools in the sandboxed process
 ├── dashboard/
 │   └── app.py                    # FastAPI + WebSocket dashboard (port 8000)
 ├── docs/

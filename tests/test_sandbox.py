@@ -65,6 +65,19 @@ class TestBannedCalls:
         assert not result.is_safe
 
 
+    @pytest.mark.parametrize("code", [
+        "from os import system\nsystem('ls')",
+        "from os import *\nsystem('ls')",
+        "import os as o\no.system('ls')",
+        "import os\nf = os.system\nf('ls')",
+    ])
+    def test_renamed_calls_blocked(self, validator, code):
+        assert not validator.validate(code).is_safe
+
+    def test_safe_from_import_allowed(self, validator):
+        assert validator.validate("from os import getcwd\nfrom os import path as p\nprint(getcwd(), p)").is_safe
+
+
 class TestBannedBuiltins:
     def test_eval_blocked(self, validator):
         code = "eval('__import__(\"os\").system(\"rm -rf /\")')"

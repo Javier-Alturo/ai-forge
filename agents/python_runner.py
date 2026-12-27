@@ -2,10 +2,23 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from core.sandbox.sandbox_manager import SandboxManager
 
-# Singleton del sandbox — se reutiliza en toda la sesión
-_sandbox = SandboxManager()
+_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _sandbox_config() -> dict:
+    """Sección "sandbox" de agents_config.json; vacía (valores por defecto) si no se puede leer."""
+    try:
+        cfg = json.loads((_ROOT / "agents_config.json").read_text(encoding="utf-8")).get("sandbox", {})
+    except (OSError, ValueError):
+        return {}
+    if "sandbox_workspace" in cfg:
+        cfg["sandbox_workspace"] = str(_ROOT / cfg["sandbox_workspace"])
+    return cfg
 
 
 def run_python_code(code: str, timeout_sec: int = 30) -> str:
@@ -15,7 +28,7 @@ def run_python_code(code: str, timeout_sec: int = 30) -> str:
       1. AST Validator (sintaxis + llamadas prohibidas)
       2. Import Allowlist
       3. Process Runner (subproceso aislado, entorno limpio)
-      4. Resource Governor (timeout + límites de memoria en Linux/macOS)
+      4. Resource Governor (memoria, CPU y tamaño de archivo; ver resource_governor.py)
 
     Returns:
         String con el resultado legible (stdout, stderr, estado).
@@ -24,10 +37,9 @@ def run_python_code(code: str, timeout_sec: int = 30) -> str:
     if not code:
         return "No se proporcionó código."
 
-    # Actualizar timeout si se especificó uno diferente al default
-    _sandbox.runner.timeout = timeout_sec
-
-    result = _sandbox.execute(code, requester_agent="code_agent")
+    # Uno por llamada: compartirlo mezclaba los timeouts de agentes que corren a la vez.
+    sandbox = SandboxManager({**_sandbox_config(), "execution_timeout": timeout_sec, "max_cpu_seconds": timeout_sec})
+    result = sandbox.execute(code, requester_agent="code_agent")
 
     if result["blocked"]:
         violations = "\n  - ".join(result["violations"])

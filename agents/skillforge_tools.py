@@ -1,8 +1,12 @@
-"""Herramientas exclusivas para el SkillForge Agent (auto-programación con backup y rollback)."""
+"""Herramientas exclusivas para el SkillForge Agent (auto-programación con backup y rollback).
+
+Nada de lo que escribe el LLM se importa aquí: se prueba en el sandbox (core/sandbox/tool_runner.py)
+antes de guardarlo, y solo se guarda si carga bien.
+"""
 
 from __future__ import annotations
 
-import shutil
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -10,6 +14,7 @@ from langchain_core.tools import tool
 
 from agents.a2a_log import a2a_log
 from core.sandbox.ast_validator import ASTValidator
+from core.sandbox.tool_runner import ToolSandboxError, describe_tools
 
 # Paths
 _AGENTS_DIR = Path(__file__).parent
@@ -20,54 +25,43 @@ MAX_BACKUPS = 20
 _validator = ASTValidator()
 
 
+def _backups() -> list[Path]:
+    """Versiones anteriores, de la más vieja a la más nueva (sin las deshechas por un rollback)."""
+    return sorted(BACKUP_DIR.glob("dynamic_tools_*.py"))
+
+
+def _save_copy(prefix: str) -> Path:
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    copy = BACKUP_DIR / f"{prefix}_{datetime.now():%Y%m%d_%H%M%S_%f}.py"
+    copy.write_bytes(DYNAMIC_TOOLS_FILE.read_bytes())
+    return copy
+
+
+def _write_tools(source: str) -> None:
+    """Escritura atómica: si el proceso muere a mitad, queda la versión anterior completa."""
+    tmp = DYNAMIC_TOOLS_FILE.with_suffix(".tmp")
+    tmp.write_text(source, encoding="utf-8")
+    os.replace(tmp, DYNAMIC_TOOLS_FILE)
+
+
 def _backup_current_tools() -> Path | None:
-    """Crea un backup versionado de dynamic_tools.py antes de cualquier escritura."""
+    """Guarda la versión actual de dynamic_tools.py. Se llama justo antes de reemplazarla."""
     if not DYNAMIC_TOOLS_FILE.exists():
         return None
-
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_path = BACKUP_DIR / f"dynamic_tools_{timestamp}.py"
-    shutil.copy2(DYNAMIC_TOOLS_FILE, backup_path)
-
-    # Purgar backups viejos — mantener solo MAX_BACKUPS
-    backups = sorted(BACKUP_DIR.glob("*.py"))
-    if len(backups) > MAX_BACKUPS:
-        for old in backups[:-MAX_BACKUPS]:
-            try:
-                old.unlink()
-            except OSError:
-                pass
-
+    backup_path = _save_copy("dynamic_tools")
+    for old in _backups()[:-MAX_BACKUPS]:
+        old.unlink(missing_ok=True)
     a2a_log("skillforge", "backup", "created", str(backup_path))
     return backup_path
 
 
-def _rollback_to_last_backup() -> bool:
-    """Restaura el último backup si la nueva tool rompió el grafo. Retorna True si tuvo éxito."""
-    backups = sorted(BACKUP_DIR.glob("*.py"))
-    if not backups:
-        a2a_log("skillforge", "backup", "rollback_failed", "No hay backups disponibles.")
-        return False
-
-    latest = backups[-1]
-    shutil.copy2(latest, DYNAMIC_TOOLS_FILE)
-    a2a_log("skillforge", "backup", "rollback_ok", f"Restaurado desde {latest.name}")
-    return True
-
-
-def _try_reload_dynamic_tools() -> str | None:
-    """
-    Intenta recargar el módulo dynamic_tools para verificar que la nueva tool no rompe el grafo.
-    Retorna None si OK, o el mensaje de error si falla.
-    """
-    try:
-        import importlib
-        import agents.dynamic_tools as dt
-        importlib.reload(dt)
-        return None
-    except Exception as e:  # noqa: BLE001
-        return str(e)
+def _strip_markdown(code: str) -> str:
+    code = code.strip()
+    for fence in ("```python", "```"):
+        if code.startswith(fence):
+            code = code[len(fence):]
+            break
+    return code.strip().removesuffix("```").strip()
 
 
 @tool
@@ -78,33 +72,16 @@ def skillforge_save_tool(python_code: str) -> str:
 
     Proceso de seguridad:
     1. Limpia bloques de markdown
-    2. Crea backup automático de la versión actual
-    3. Valida con ASTValidator (4 capas de seguridad)
-    4. Escribe en dynamic_tools.py
-    5. Verifica que el grafo puede recargar el módulo
-    6. Si falla el reload → rollback automático al backup anterior
+    2. Valida con ASTValidator (llamadas e imports prohibidos)
+    3. Carga el archivo resultante en el sandbox; si falla, no se escribe nada
+    4. Crea backup de la versión actual y escribe la nueva
     """
     a2a_log("skillforge", "system", "save_tool", "Iniciando escritura de nueva herramienta...")
 
-    # 1. Limpiar bloques de markdown si el LLM los incluyó
-    code = python_code.strip()
-    if code.startswith("```python"):
-        code = code[len("```python"):].strip()
-    elif code.startswith("```"):
-        code = code[3:].strip()
-    if code.endswith("```"):
-        code = code[:-3].strip()
-
-    # 2. Verificar que contiene @tool
+    code = _strip_markdown(python_code)
     if "@tool" not in code:
         return "❌ Error: El código no contiene el decorador @tool. Decora la función principal con @tool de langchain_core.tools."
 
-    # 3. Backup automático ANTES de cualquier escritura
-    backup_path = _backup_current_tools()
-    if backup_path:
-        a2a_log("skillforge", "backup", "pre_write", f"Backup creado: {backup_path.name}")
-
-    # 4. Validar con ASTValidator (Sandbox Capa 1 + 2)
     validation = _validator.validate(code)
     if not validation.is_safe:
         violations_str = "\n  - ".join(validation.violations)
@@ -115,39 +92,26 @@ def skillforge_save_tool(python_code: str) -> str:
             f"Por favor, reescribe la herramienta sin esas operaciones."
         )
 
-    # 5. Escribir en dynamic_tools.py
     try:
-        with open(DYNAMIC_TOOLS_FILE, "a", encoding="utf-8") as f:
-            f.write("\n\n")
-            f.write(code)
-            f.write("\n")
+        current = DYNAMIC_TOOLS_FILE.read_text(encoding="utf-8") if DYNAMIC_TOOLS_FILE.exists() else ""
+        new_source = f"{current}\n\n{code}\n"
+        describe_tools(new_source)
+        backup_path = _backup_current_tools()
+        _write_tools(new_source)
+    except ToolSandboxError as e:
+        a2a_log("skillforge", "sandbox", "load_failed", str(e))
+        return (
+            f"❌ La herramienta no carga en el sandbox, así que no se guardó nada.\nError: {e}\n"
+            f"Por favor, corrige el código y vuelve a intentarlo."
+        )
     except OSError as e:
         return f"❌ Error al escribir en disco: {e}"
 
-    # 6. Verificar que el módulo puede recargarse (que no rompió el grafo)
-    reload_error = _try_reload_dynamic_tools()
-    if reload_error:
-        a2a_log("skillforge", "reload", "failed", reload_error)
-        # Rollback automático
-        if _rollback_to_last_backup():
-            return (
-                f"⚠️ La herramienta se escribió OK pero rompió el módulo al recargar.\n"
-                f"Error: {reload_error}\n"
-                f"✅ Rollback automático ejecutado. El sistema fue restaurado al estado anterior.\n"
-                f"Por favor, corrige el código y vuelve a intentarlo."
-            )
-        else:
-            return (
-                f"🚨 Error crítico: La herramienta rompió el módulo y no hay backups para rollback.\n"
-                f"Error: {reload_error}\n"
-                f"Intervención manual requerida: restaurar agents/dynamic_tools.py manualmente."
-            )
-
-    a2a_log("skillforge", "system", "save_success", "Herramienta guardada y módulo recargado OK.")
+    a2a_log("skillforge", "system", "save_success", "Herramienta probada en el sandbox y guardada.")
     return (
-        f"✅ ¡ÉXITO! La herramienta se guardó en dynamic_tools.py y está disponible ahora mismo.\n"
+        f"✅ ¡ÉXITO! La herramienta se guardó en dynamic_tools.py.\n"
         f"Backup creado en: {backup_path.name if backup_path else 'N/A'}\n"
-        f"El Orquestador puede usar la nueva herramienta sin necesidad de reiniciar."
+        f"Reinicia el Orquestador o el Dashboard para usarla. Se ejecutará siempre en el sandbox."
     )
 
 
@@ -157,7 +121,7 @@ def skillforge_list_history() -> str:
     if not BACKUP_DIR.exists():
         return "No hay historial de backups todavía."
 
-    backups = sorted(BACKUP_DIR.glob("*.py"), reverse=True)
+    backups = _backups()[::-1]
     if not backups:
         return "El directorio de historial existe pero está vacío."
 
@@ -178,13 +142,19 @@ def skillforge_rollback(confirm: str = "no") -> str:
     if confirm.upper() not in ("SI", "SÍ", "YES", "Y"):
         return "⚠️ Para ejecutar el rollback, confirma con confirm='SI'."
 
-    _backup_current_tools()  # Backup del estado actual antes de rollback
-    if _rollback_to_last_backup():
-        reload_error = _try_reload_dynamic_tools()
-        if reload_error:
-            return f"⚠️ Rollback ejecutado pero el módulo sigue fallando: {reload_error}"
-        return "✅ Rollback exitoso. dynamic_tools.py restaurado al último backup."
-    return "❌ No hay backups disponibles para hacer rollback."
+    current = DYNAMIC_TOOLS_FILE.read_bytes() if DYNAMIC_TOOLS_FILE.exists() else b""
+    # El destino se elige ANTES de copiar la versión actual; si no, se restauraría esa misma copia.
+    target = next((b for b in reversed(_backups()) if b.read_bytes() != current), None)
+    if target is None:
+        return "❌ No hay una versión anterior distinta de la actual para restaurar."
+    if DYNAMIC_TOOLS_FILE.exists():
+        _save_copy("undone")  # otro prefijo: el siguiente rollback sigue hacia atrás y no vuelve a esta
+    os.replace(target, DYNAMIC_TOOLS_FILE)
+    a2a_log("skillforge", "backup", "rollback_ok", f"Restaurado desde {target.name}")
+    return (
+        f"✅ Rollback exitoso: dynamic_tools.py volvió a la versión {target.name}.\n"
+        f"Reinicia el Orquestador o el Dashboard para aplicar el cambio."
+    )
 
 
 def get_skillforge_tools():

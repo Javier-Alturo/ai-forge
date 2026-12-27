@@ -8,8 +8,8 @@ hand-written function each; tool names and descriptions are unchanged.
 from __future__ import annotations
 
 import importlib
-import inspect
 import os
+from pathlib import Path
 from typing import Any, Callable
 
 from langchain_core.runnables.config import ensure_config
@@ -18,8 +18,11 @@ from langchain_core.tools import BaseTool, StructuredTool, tool
 from agents.a2a_log import a2a_log
 from agents.logger import get_logger
 from agents.subagent_runner import invoke_subagent
+from core.sandbox.tool_runner import load_sandboxed_tools
 
 log = get_logger("orchestrator")
+
+DYNAMIC_TOOLS_FILE = Path(__file__).parent / "dynamic_tools.py"
 
 # (registry name, "module:getter", tool description)
 # The orchestrator prompt does not list the tools, so each description must say WHEN to use the
@@ -127,16 +130,16 @@ def find_real_leads(query: str, platforms: str = "Upwork,Reddit", min_score: int
 
 
 def load_dynamic_tools() -> list[BaseTool]:
-    """Tools autogeneradas por SkillForge en agents/dynamic_tools.py (recargadas en cada build)."""
+    """Tools escritas por SkillForge en agents/dynamic_tools.py. Se cargan y ejecutan en el sandbox."""
     try:
-        import agents.dynamic_tools as dt
-
-        importlib.reload(dt)
+        source = DYNAMIC_TOOLS_FILE.read_text(encoding="utf-8")
+        return load_sandboxed_tools(source)
+    except FileNotFoundError:
+        return []
     except Exception:  # código generado por LLM: cualquier error no debe tumbar el orquestador
         log.exception("Error cargando tools dinámicas")
         a2a_log("orchestrator", "system", "dynamic_tools_error", "ver logs")
         return []
-    return [obj for _, obj in inspect.getmembers(dt) if isinstance(obj, BaseTool)]
 
 
 def _start_reminder_daemon() -> None:

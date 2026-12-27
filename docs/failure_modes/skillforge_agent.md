@@ -17,56 +17,31 @@ El sistema queda **inoperante** hasta intervención manual del desarrollador.
 
 ---
 
-## Solución: Sistema de Backup Automático
+## Solución: probar en el sandbox antes de escribir, y backup de cada versión
 
-El SkillForge realiza un **backup versionado antes de cada escritura**.
-
-```
-agents/
-├── dynamic_tools.py           ← versión activa actual
-└── dynamic_tools_history/     ← backups automáticos
-    ├── dynamic_tools_20260429_183012.py
-    ├── dynamic_tools_20260430_091547.py
-    └── dynamic_tools_20260501_221034.py   ← último backup
-```
-
-### Flujo de escritura seguro
+El proceso principal nunca importa `dynamic_tools.py`. `core/sandbox/tool_runner.py` lo carga en un
+proceso hijo con límites y audit hook, tanto para describir las tools como para ejecutarlas.
 
 ```
-Usuario pide nueva tool
-        │
-        ▼
 SkillForge genera código Python
         │
         ▼
-┌─────────────────────────┐
-│ 1. BACKUP automático    │ ← shutil.copy2(current → history/timestamp.py)
-└────────────┬────────────┘
-             │
-             ▼
-┌─────────────────────────┐
-│ 2. AST Validator        │ ← Bloqueo si sintaxis peligrosa
-└────────────┬────────────┘
-             │ ✅ Seguro
-             ▼
-┌─────────────────────────┐
-│ 3. Escribir en disco    │ ← append a dynamic_tools.py
-└────────────┬────────────┘
-             │
-             ▼
-┌─────────────────────────┐
-│ 4. Intentar reload      │ ← importlib.reload(dynamic_tools)
-└────────────┬────────────┘
-        ┌────┴────┐
-        ✅ OK     ❌ Error
-        │         │
-        │         ▼
-        │  5. ROLLBACK automático
-        │     (restaurar último backup)
-        │         │
-        ▼         ▼
-    Éxito      Notificar error al Orquestador
+1. AST Validator ───── ❌ → se rechaza, no se escribe nada
+        │ ✅
+        ▼
+2. Cargar el archivo completo en el sandbox ── ❌ → se rechaza, no se escribe nada
+        │ ✅
+        ▼
+3. BACKUP de la versión actual (dynamic_tools_history/dynamic_tools_<fecha>.py)
+        │
+        ▼
+4. Escritura atómica de la versión nueva
 ```
+
+`skillforge_rollback` restaura la última versión distinta de la actual. Cada llamada retrocede una
+versión más. La versión deshecha se conserva como `undone_<fecha>.py`.
+
+Tras guardar o hacer rollback hay que reiniciar el Orquestador o el Dashboard.
 
 ---
 
@@ -76,7 +51,7 @@ SkillForge genera código Python
 |-------|-------|
 | Archivo activo | `agents/dynamic_tools.py` |
 | Directorio de backups | `agents/dynamic_tools_history/` |
-| Formato de nombre | `dynamic_tools_YYYYMMDD_HHMMSS.py` |
+| Formato de nombre | `dynamic_tools_YYYYMMDD_HHMMSS_microsegundos.py` |
 | Máximo de backups | 20 (los más antiguos se purgan automáticamente) |
 | Ignorado por Git | ✅ Sí (ver `.gitignore`) |
 
@@ -92,10 +67,10 @@ ls agents/dynamic_tools_history/ -lt
 cp agents/dynamic_tools_history/dynamic_tools_20260429_183012.py agents/dynamic_tools.py
 
 # Rollback al último backup
-cp $(ls agents/dynamic_tools_history/*.py -t | head -1) agents/dynamic_tools.py
+cp $(ls agents/dynamic_tools_history/dynamic_tools_*.py -t | head -1) agents/dynamic_tools.py
 
 # Ver qué tools hay actualmente
-python -c "import agents.dynamic_tools as dt; import inspect, langchain_core; print([n for n,o in inspect.getmembers(dt) if isinstance(o, langchain_core.tools.BaseTool)])"
+python -c "from agents.orchestrator_tools import load_dynamic_tools; print([t.name for t in load_dynamic_tools()])"
 ```
 
 ---
@@ -105,8 +80,8 @@ python -c "import agents.dynamic_tools as dt; import inspect, langchain_core; pr
 | Fallo | Respuesta del SkillForge | El sistema queda operativo? |
 |-------|--------------------------|-----------------------------|
 | SyntaxError en código generado | Rechazado por ASTValidator. **Nunca** escribe en disco | ✅ Sí |
-| ImportError al hacer reload | Rollback automático al último backup | ✅ Sí |
-| Conflicto de nombres de tools | Rollback automático | ✅ Sí |
+| Error al cargar en el sandbox | Rechazado. **Nunca** escribe en disco | ✅ Sí |
+| Dos tools con el mismo nombre | Se usa la última del archivo | ✅ Sí |
 | Backup dir inexistente | Se crea automáticamente (`mkdir -p`) | ✅ Sí |
 | Sin backups disponibles | Error descriptivo, **no** rollback | ⚠️ Depende del estado actual |
 | dynamic_tools.py corrupto manualmente | Rollback manual desde historial | ✅ Con intervención |

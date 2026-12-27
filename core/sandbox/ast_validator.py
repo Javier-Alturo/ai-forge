@@ -75,30 +75,35 @@ class ASTValidator:
         except SyntaxError as e:
             return ValidationResult(is_safe=False, violations=[f"SyntaxError: {e}"])
 
+        aliases = self._module_aliases(tree)
         for node in ast.walk(tree):
-            violations.extend(self._check_node(node))
+            violations.extend(self._check_node(node, aliases))
 
         return ValidationResult(is_safe=len(violations) == 0, violations=violations)
 
-    def _check_call(self, node: ast.Call) -> list[str]:
-        func = node.func
-        # 1. Llamadas prohibidas modulo.funcion (os.system, subprocess.run, ...)
-        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-            if (func.value.id, func.attr) in self.BANNED_CALLS:
-                return [f"Llamada prohibida: {func.value.id}.{func.attr}()"]
-        # 2. Built-ins prohibidos directos: eval(), exec(), etc.
-        if isinstance(func, ast.Name) and func.id in self.BANNED_BUILTINS:
-            return [f"Función prohibida: {func.id}()"]
-        return []
+    @staticmethod
+    def _module_aliases(tree: ast.AST) -> dict[str, str]:
+        """Nombre local -> módulo real, para que `import os as o` no esconda `o.system`."""
+        return {
+            alias.asname: alias.name
+            for node in ast.walk(tree) if isinstance(node, ast.Import)
+            for alias in node.names if alias.asname
+        }
 
-    def _check_node(self, node: ast.AST) -> list[str]:
+    def _check_node(self, node: ast.AST, aliases: dict[str, str]) -> list[str]:
         violations: list[str] = []
 
-        if isinstance(node, ast.Call):
-            violations.extend(self._check_call(node))
+        # 1. Built-ins prohibidos directos: eval(), exec(), etc.
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in self.BANNED_BUILTINS:
+            violations.append(f"Función prohibida: {node.func.id}()")
 
-        # 3. Detectar acceso a atributos dunder peligrosos
         if isinstance(node, ast.Attribute):
+            # 2. Funciones prohibidas modulo.funcion, se llamen o solo se guarden (f = os.system)
+            if isinstance(node.value, ast.Name):
+                module = aliases.get(node.value.id, node.value.id)
+                if (module, node.attr) in self.BANNED_CALLS:
+                    violations.append(f"Llamada prohibida: {module}.{node.attr}()")
+            # 3. Acceso a atributos dunder peligrosos
             if node.attr in self.BANNED_DUNDER_ATTRS:
                 violations.append(f"Acceso a atributo prohibido: .{node.attr}")
 
@@ -127,5 +132,10 @@ class ASTValidator:
                     violations.append(f"Import explícitamente prohibido: from {node.module}")
                 elif root not in ALLOWED_IMPORTS:
                     violations.append(f"Import no en allowlist: from {node.module}")
+                banned = {func for module, func in self.BANNED_CALLS if module == node.module}
+                violations.extend(
+                    f"Import prohibido: from {node.module} import {alias.name}"
+                    for alias in node.names if alias.name in banned or (alias.name == "*" and banned)
+                )
 
         return violations
