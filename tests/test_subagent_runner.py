@@ -134,3 +134,25 @@ def test_timed_out_agent_starts_no_more_tools(cfg):
     assert finished.wait(10)
     assert "superó el tiempo máximo" in out
     assert ran == []
+
+
+def test_error_after_using_a_tool_is_not_retried(cfg):
+    """The event was created before the failure: a second attempt would create it twice."""
+    from langchain_core.tools import tool
+
+    created = []
+
+    @tool
+    def create_event() -> str:
+        """Acts."""
+        created.append("event")
+        return "creado"
+
+    class Agent:
+        def invoke(self, payload, config=None):
+            create_event.invoke({}, config=config)
+            raise RuntimeError("se cayó el modelo")
+
+    out = runner.invoke_subagent("calendar", Agent, "crea un evento")
+    assert created == ["event"]
+    assert "se cayó el modelo" in out and "no la repitas" in out
