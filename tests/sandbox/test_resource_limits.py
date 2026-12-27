@@ -42,3 +42,9 @@ def test_file_size_limit(tmp_path):
 def test_sandbox_manager_passes_its_config(tmp_path):
     manager = SandboxManager({"sandbox_workspace": str(tmp_path), "max_memory_mb": 77, "max_cpu_seconds": 5})
     assert (manager.runner.limits.max_memory_mb, manager.runner.limits.max_cpu_seconds) == (77, 5)
+
+
+def test_sockets_can_be_imported(tmp_path):
+    # Windows cannot load Winsock without SYSTEMROOT, and langchain imports it
+    result = run(tmp_path, "import socket")
+    assert result["success"], result["stderr"]

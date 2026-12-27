@@ -102,10 +102,11 @@ class ProcessRunner:
         Entorno sin tokens, API keys, o credenciales del sistema.
         Solo variables necesarias para que Python funcione correctamente.
         """
+        # En mayúsculas: en Windows os.environ devuelve así los nombres (SystemRoot llega como SYSTEMROOT)
         safe_keys = {"PATH", "HOME", "LANG", "PYTHONPATH", "VIRTUAL_ENV",
-                     "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
-                     "TEMP", "TMP", "ComSpec", "WINDIR"}
-        env = {k: v for k, v in os.environ.items() if k in safe_keys}
+                     "SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+                     "TEMP", "TMP", "COMSPEC", "WINDIR"}
+        env = {k: v for k, v in os.environ.items() if k.upper() in safe_keys}
         env["PYTHONDONTWRITEBYTECODE"] = "1"      # no escribir .pyc fuera del workspace
         env["MPLCONFIGDIR"] = str(self.workspace)  # caché de matplotlib dentro del workspace
         return env
