@@ -61,7 +61,7 @@ User writes a prompt
 ### Routing principles
 
 - **Clean context per agent:** no sub-agent sees the whole conversation. Each one gets a specific sub-prompt with its exact task.
-- **Structured fallback:** if an agent fails, the orchestrator receives a structured error and can retry, rephrase or report back to the user without hanging. An agent that times out is stopped before its next step and is not retried, so an action is not repeated.
+- **Structured fallback:** if an agent fails, the orchestrator receives a structured error and can retry, rephrase or report back to the user without hanging. An agent that times out is stopped before its next step. Neither a timeout nor an error after a tool call is retried, so an action is not repeated.
 - **No cycles:** the LangGraph graph is acyclic. Agents never call each other directly; everything goes through the orchestrator.
 - **ModelRouter with circuit breaker:** if Ollama fails 3 times in a row, the router can escalate to the cloud automatically (off by default, for privacy).
 
@@ -77,7 +77,7 @@ The orchestrator has a team of specialists, all inheriting from `AgentBase`:
 4. **Obsidian Agent** — reads, writes and searches notes in your Markdown vault.
 5. **Marketing Agent** — scrapes leads from Upwork and Reddit with Playwright and scores them.
 6. **Fitness Agent** — keeps a persistent JSON log of gym PRs, injury history and weekly volume.
-7. **Computer Use Agent** — sees the screen with `llava` (look-only by default); clicks, typing and apps require `AIFORGE_ALLOW_COMPUTER_USE=1`.
+7. **Computer Use Agent** — sees the screen with `llava` (look-only by default); clicks, typing and apps require `AIFORGE_ALLOW_COMPUTER_USE=1` and your approval of each action in a desktop dialog.
 8. **Code Agent** — generates Python and runs it inside the 4-layer sandbox.
 9. **RAG Agent** — vector search over local PDFs and files plus the whole Obsidian vault.
 10. **Neural Network Agent** — designs, codes and trains PyTorch models with persistent metrics.
