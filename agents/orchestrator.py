@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import uuid
 from typing import Any, AsyncGenerator
@@ -235,18 +236,22 @@ def _text_parts(content) -> list[str]:
 
 
 async def arun_turn_stream(user_text: str, thread_id: str = "default") -> AsyncGenerator[str, None]:
-    """Versión streaming async del orquestador. Emite chunks de texto conforme el LLM los genera."""
+    """Versión streaming async del orquestador. Emite chunks de texto conforme el LLM los genera.
+
+    Lo síncrono (crear el grafo, llamar al modelo para dividir la petición) va en un hilo: si no,
+    el servidor no atiende a nadie más mientras tanto."""
     trace = uuid.uuid4().hex[:8]
     set_trace_id(trace)
 
     a2a_log("dashboard", "orchestrator", "stream_message", user_text)
-    app = get_orchestrator_graph()
+    app = await asyncio.to_thread(get_orchestrator_graph)
     config = with_tracing(
         {"configurable": {"thread_id": thread_id}, "recursion_limit": 25},
         name="orchestrator_turn", session_id=thread_id, tags=["orchestrator"],
     )
     full_response: list[str] = []
-    for position, task in enumerate(_independent_tasks(user_text.strip())):
+    tasks = await asyncio.to_thread(_independent_tasks, user_text.strip())
+    for position, task in enumerate(tasks):
         if position:
             full_response.append("\n\n")
             yield "\n\n"
