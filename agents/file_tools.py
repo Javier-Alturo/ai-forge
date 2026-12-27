@@ -66,11 +66,11 @@ def file_list_directory(path: str, max_entries: int = 200) -> str:
         return _denied(exc)
     if not p.is_dir():
         return f"No es directorio: {p}"
-    names = sorted(x.name for x in p.iterdir())[:max_entries]
-    extra = ""
-    if len(list(p.iterdir())) > max_entries:
-        extra = f"\n... (mostrando {max_entries} de más entradas)"
-    return "\n".join(names) if names else "(vacío)" + extra
+    names = sorted(x.name for x in p.iterdir())
+    if not names:
+        return "(vacío)"
+    extra = f"\n... (mostrando {max_entries} de {len(names)} entradas)" if len(names) > max_entries else ""
+    return "\n".join(names[:max_entries]) + extra
 
 
 @tool
