@@ -13,11 +13,11 @@ from pathlib import Path
 from typing import Any, Callable
 
 from langchain_core.runnables.config import ensure_config
-from langchain_core.tools import BaseTool, StructuredTool, tool
+from langchain_core.tools import BaseTool, StructuredTool, ToolException, tool
 
 from agents.a2a_log import a2a_log
 from agents.logger import get_logger
-from agents.subagent_runner import invoke_subagent
+from agents.subagent_runner import FailedRun, invoke_subagent
 from core.sandbox.tool_runner import load_sandboxed_tools
 
 log = get_logger("orchestrator")
@@ -108,7 +108,10 @@ def _make_consult_tool(agent: str, target: str, description: str) -> BaseTool:
     def consult(task: str) -> str:
         # ensure_config() returns this tool run's child config; passing it on keeps the
         # sub-agent's trace nested under the orchestrator even though it runs in another thread.
-        return invoke_subagent(agent, getter, task, parent_config=ensure_config())
+        answer = invoke_subagent(agent, getter, task, parent_config=ensure_config())
+        if isinstance(answer, FailedRun):  # marks the tool result as an error (core/external_content.py)
+            raise ToolException(answer)
+        return answer
 
     return StructuredTool.from_function(func=consult, name=tool_name(agent), description=description)
 

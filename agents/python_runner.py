@@ -21,7 +21,10 @@ def _sandbox_config() -> dict:
     return cfg
 
 
-def run_python_code(code: str, timeout_sec: int = 30) -> str:
+TORCH_MEMORY_MB = 4096  # solo importar PyTorch ya pasa de los 512 MB normales
+
+
+def run_python_code(code: str, timeout_sec: int = 30, allow_torch: bool = False) -> str:
     """
     Punto de entrada principal para ejecutar código generado por el LLM.
     Pasa por las 4 capas de seguridad del SandboxManager:
@@ -29,6 +32,8 @@ def run_python_code(code: str, timeout_sec: int = 30) -> str:
       2. Import Allowlist
       3. Process Runner (subproceso aislado, entorno limpio)
       4. Resource Governor (memoria, CPU y tamaño de archivo; ver resource_governor.py)
+
+    allow_torch: scripts de entrenamiento; permite importar PyTorch y le da más memoria.
 
     Returns:
         String con el resultado legible (stdout, stderr, estado).
@@ -38,7 +43,10 @@ def run_python_code(code: str, timeout_sec: int = 30) -> str:
         return "No se proporcionó código."
 
     # Uno por llamada: compartirlo mezclaba los timeouts de agentes que corren a la vez.
-    sandbox = SandboxManager({**_sandbox_config(), "execution_timeout": timeout_sec, "max_cpu_seconds": timeout_sec})
+    cfg = {**_sandbox_config(), "execution_timeout": timeout_sec, "max_cpu_seconds": timeout_sec}
+    if allow_torch:
+        cfg.update(allow_torch=True, max_memory_mb=TORCH_MEMORY_MB)
+    sandbox = SandboxManager(cfg)
     result = sandbox.execute(code, requester_agent="code_agent")
 
     if result["blocked"]:

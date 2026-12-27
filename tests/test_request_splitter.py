@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import sys
 from pathlib import Path
 
@@ -108,3 +109,20 @@ def test_stream_answers_each_task_in_order(graph):
 
     assert "".join(asyncio.run(collect())) == "ok tarea uno\n\nok tarea dos"
     assert graph.turns == ["tarea uno", "tarea dos"]
+
+
+def test_stream_does_not_block_the_server_while_splitting(graph, monkeypatch):
+    released = threading.Event()
+
+    def slow_split(text):
+        assert released.wait(5), "the event loop was blocked"
+        return [text]
+
+    monkeypatch.setattr(orchestrator, "_independent_tasks", slow_split)
+
+    async def collect():
+        # Runs on the same loop: it can only happen if splitting leaves the loop free.
+        asyncio.get_running_loop().call_later(0.05, released.set)
+        return [chunk async for chunk in orchestrator.arun_turn_stream("solo una")]
+
+    assert "".join(asyncio.run(collect())) == "ok solo una"

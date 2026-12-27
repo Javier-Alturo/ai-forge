@@ -1,5 +1,8 @@
 """Run a sub-agent for the orchestrator with soft/hard timeouts and one retry after an error.
 
+An error is retried only if the agent had not started any tool: after that, a second attempt could
+repeat an action that already happened (an event created twice).
+
 Each attempt runs in its own thread and the executor is shut down with
 wait=False, so a hung agent never blocks the orchestrator past `hard_s`.
 
@@ -39,22 +42,33 @@ class SubagentError(RuntimeError):
     """A sub-agent finished with status="error"."""
 
 
+class FailedRun(str):
+    """What invoke_subagent returns when the agent gave no answer: the text says why."""
+
+
 class AgentCancelledError(RuntimeError):
     """The agent passed its hard timeout and must not start anything else."""
 
 
 class StopWhenCancelled(BaseCallbackHandler):
+    """Stops a cancelled agent at its next step and remembers whether it started any tool."""
+
     raise_error = True  # LangChain only logs handler errors unless this is set
     run_inline = True
 
     def __init__(self) -> None:
         self.cancelled = threading.Event()
+        self.tool_started = False
 
     def _check(self, *args: Any, **kwargs: Any) -> None:
         if self.cancelled.is_set():
             raise AgentCancelledError("Agente detenido: superó su tiempo máximo.")
 
-    on_tool_start = on_chat_model_start = on_llm_start = _check
+    on_chat_model_start = on_llm_start = _check
+
+    def on_tool_start(self, *args: Any, **kwargs: Any) -> None:
+        self._check()
+        self.tool_started = True
 
 
 def with_handler(config: dict | None, handler: BaseCallbackHandler) -> dict:
@@ -135,7 +149,7 @@ def _attempt(fn: Callable[[], Any], name: str, soft_s: float, hard_s: float) -> 
 def invoke_subagent(name: str, getter: Callable[[], Any], task: str, parent_config: dict | None = None) -> str:
     cfg = get_agent_config(name)
     if not cfg.enabled:
-        return f"Error: El agente {name} está deshabilitado por configuración."
+        return FailedRun(f"Error: El agente {name} está deshabilitado por configuración.")
 
     start_time = time.time()
     a2a_log("orchestrator", name, "invoke_subgraph", task)
@@ -151,13 +165,19 @@ def invoke_subagent(name: str, getter: Callable[[], Any], task: str, parent_conf
         if status == "timeout":
             stop.cancelled.set()
             a2a_log(name, "orchestrator", "timeout_hard", f"Detenido tras {cfg.hard_s}s, sin reintento")
-            return (
+            return FailedRun(
                 f"Error: El agente {name} superó el tiempo máximo de {cfg.hard_s}s y se detuvo. La acción que estaba "
                 "en curso pudo completarse: no la repitas; avisa al usuario para que lo verifique."
             )
+        if stop.tool_started:
+            a2a_log(name, "orchestrator", "subgraph_error", f"{value} (sin reintento: ya había usado herramientas)")
+            return FailedRun(
+                f"Error en agente {name}: {value}. Ya había usado herramientas, así que alguna acción pudo "
+                "completarse: no la repitas; avisa al usuario para que lo verifique."
+            )
         if attempt == MAX_ATTEMPTS:
             a2a_log(name, "orchestrator", "subgraph_error", str(value))
-            return f"Error en agente {name}: {value}"
+            return FailedRun(f"Error en agente {name}: {value}")
         a2a_log(name, "orchestrator", "subgraph_error_retry", f"Intento {attempt} falló: {value}. Reintentando...")
 
     text = str(value) if isinstance(agent, AgentBase) else extract_final_ai_text(value)

@@ -55,6 +55,20 @@ ALLOWED_IMPORTS: set[str] = {
     "sklearn",
 }
 
+# Solo para los scripts de entrenamiento del agente de redes neuronales (SandboxManager, "allow_torch").
+# Son nombres completos: `import torch.jit` no está permitido.
+TORCH_IMPORTS: set[str] = {
+    "torch", "torch.nn", "torch.nn.functional", "torch.optim", "torch.optim.lr_scheduler", "torch.utils.data",
+}
+
+# PyTorch lee y escribe archivos desde C++, donde el audit hook (CAPA 5) no lo ve, y torch.load usa pickle.
+# Con torch permitido, estos nombres se rechazan en cualquier objeto.
+TORCH_BANNED_NAMES: set[str] = {
+    "load", "save", "from_file", "load_library", "hub", "jit", "package", "serialization", "export", "onnx",
+    "multiprocessing", "distributed", "UntypedStorage", "TypedStorage", "_C", "torch",
+    "getattr", "vars", "globals", "locals", "__dict__", "__getattribute__",
+}
+
 # Módulos que NUNCA van a estar en la allowlist
 EXPLICITLY_BANNED: set[str] = {
     "subprocess", "multiprocessing", "threading",  # fork/spawn

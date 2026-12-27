@@ -8,6 +8,13 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass, field
 
+from core.sandbox.import_allowlist import (
+    ALLOWED_IMPORTS,
+    EXPLICITLY_BANNED,
+    TORCH_BANNED_NAMES,
+    TORCH_IMPORTS,
+)
+
 
 @dataclass
 class ValidationResult:
@@ -63,6 +70,9 @@ class ASTValidator:
         "__reduce__", "__reduce_ex__",
     }
 
+    def __init__(self, allow_torch: bool = False):
+        self.allow_torch = allow_torch
+
     def validate(self, source_code: str) -> ValidationResult:
         """
         Valida el código fuente con análisis AST completo.
@@ -107,6 +117,11 @@ class ASTValidator:
             if node.attr in self.BANNED_DUNDER_ATTRS:
                 violations.append(f"Acceso a atributo prohibido: .{node.attr}")
 
+            if self.allow_torch and node.attr in TORCH_BANNED_NAMES:
+                violations.append(f"Atributo prohibido con PyTorch: .{node.attr}")
+        if self.allow_torch and isinstance(node, ast.Name) and node.id in TORCH_BANNED_NAMES - {"torch"}:
+            violations.append(f"Nombre prohibido con PyTorch: {node.id}")
+
         # 4. Detectar imports no permitidos
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             violations.extend(self._check_imports(node))
@@ -114,15 +129,15 @@ class ASTValidator:
         return violations
 
     def _check_imports(self, node: ast.Import | ast.ImportFrom) -> list[str]:
-        from core.sandbox.import_allowlist import ALLOWED_IMPORTS, EXPLICITLY_BANNED
         violations: list[str] = []
+        torch_modules = TORCH_IMPORTS if self.allow_torch else set()
 
         if isinstance(node, ast.Import):
             for alias in node.names:
                 root = alias.name.split(".")[0]
                 if root in EXPLICITLY_BANNED:
                     violations.append(f"Import explícitamente prohibido: {alias.name}")
-                elif root not in ALLOWED_IMPORTS:
+                elif root not in ALLOWED_IMPORTS and alias.name not in torch_modules:
                     violations.append(f"Import no en allowlist: {alias.name}")
 
         elif isinstance(node, ast.ImportFrom):
@@ -130,9 +145,11 @@ class ASTValidator:
                 root = node.module.split(".")[0]
                 if root in EXPLICITLY_BANNED:
                     violations.append(f"Import explícitamente prohibido: from {node.module}")
-                elif root not in ALLOWED_IMPORTS:
+                elif root not in ALLOWED_IMPORTS and node.module not in torch_modules:
                     violations.append(f"Import no en allowlist: from {node.module}")
                 banned = {func for module, func in self.BANNED_CALLS if module == node.module}
+                if node.module in torch_modules:
+                    banned |= TORCH_BANNED_NAMES
                 violations.extend(
                     f"Import prohibido: from {node.module} import {alias.name}"
                     for alias in node.names if alias.name in banned or (alias.name == "*" and banned)

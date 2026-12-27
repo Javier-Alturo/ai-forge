@@ -10,7 +10,7 @@ AIFORGE_EXTERNAL_CONTENT:
                        the user's request; the orchestrator never sees the original text.
   "wrap"             - the text is delimited and labelled as data, not instructions. No extra call.
   "off"              - tool results are passed as they are.
-A reader that fails falls back to "wrap", so a turn is never lost to this layer.
+The error of a tool that failed is always wrapped. A reader that fails falls back to "wrap", so a turn is never lost to this layer.
 """
 
 from __future__ import annotations
@@ -65,7 +65,8 @@ def read_in_quarantine(llm, request: str, content: str) -> str:
 
 def _guarded(llm, request: str, message: ToolMessage, source: str, mode: str) -> str:
     content = str(message.content)
-    if mode == "wrap" or llm is None:
+    # The reader extracts data, so it turned a failure into "no data" and the user was told there was nothing.
+    if mode == "wrap" or llm is None or message.status == "error":
         return wrap(content, source)
     key = (message.tool_call_id or "", request, content)
     if key not in _cache:

@@ -285,3 +285,12 @@ class TestRouterInjectionInOrchestrator:
 
         agent = DummyAgent(config={})
         assert agent.router is None
+
+
+def test_every_local_client_asks_for_the_same_context():
+    """Without num_ctx Ollama may use 4096 tokens and silently drop the start of the prompt."""
+    from agents.llm import OLLAMA_NUM_CTX, get_llm
+    from core.model_router import ModelRouter
+
+    model, _ = ModelRouter({"local_model": "qwen2.5:14b", "allow_cloud_fallback": False}).get_model()
+    assert model.num_ctx == get_llm().num_ctx == OLLAMA_NUM_CTX >= 8192

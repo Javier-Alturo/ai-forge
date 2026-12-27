@@ -31,16 +31,20 @@ site (`dashboard/local_origin.py`): without that check, any web page open in the
 | Generated Python (code / neural-network agents) | Sandboxed | AST deny-list + import allowlist + isolated process + **runtime audit hook** (`core/sandbox/runtime_guard.py`): writes only in the sandbox workspace, reads only workspace + Python install, no process creation, network to localhost only. **Limits** (`core/sandbox/resource_governor.py`): memory, CPU time and file size (Linux/macOS); memory, CPU time and one process (Windows Job Object). |
 | File agent | `data/agent_workspace` only | `core/fs_policy.py`: paths must be under `AIFORGE_FILE_ROOTS`; `.env`, tokens, keys, `.git`, `.ssh` and session folders are always denied. |
 | Obsidian agent | Vault only | Note paths cannot escape the vault (`..` refused). |
-| Computer use | Look-only | Click / type / open apps need `AIFORGE_ALLOW_COMPUTER_USE=1`; apps limited to `AIFORGE_ALLOWED_APPS` names. |
+| Computer use | Look-only | Click / type / open apps need `AIFORGE_ALLOW_COMPUTER_USE=1`, and each action waits for the user to allow it in a desktop dialog (60 s, no answer means no); apps limited to `AIFORGE_ALLOWED_APPS` names. |
 | Gmail | Read-only | No send tool, no send/modify scopes. |
 | Git push / PR merge | Human approval | `core/git_guard.py`; public mirror blocked. |
 
-Residual risk: with computer use enabled, an agent can still type into any window. Enable it only
-while supervising.
+Residual risk: an approved click or text goes to whatever window is in front at that moment. Read the
+dialog before allowing it.
+
+PyTorch is importable only in the neural-network agent's training scripts, with a 4 GB memory limit. It
+reads and writes files from C++, which the audit hook cannot see, so the validator also refuses its
+save/load/JIT functions there. That is a deny-list, weaker than the hook.
 
 Timeouts: an agent past its hard timeout starts no further tool or model call and is not retried, but the
-step already in progress can still finish. An agent that fails with an *error* is retried once, so an
-action done before the error can be repeated.
+step already in progress can still finish. An agent that fails with an *error* is retried once,
+and only if it had not started any tool.
 
 ## Prompt injection (what the agent reads)
 

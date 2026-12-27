@@ -101,3 +101,48 @@ def test_stream_yields_only_the_orchestrators_own_text(monkeypatch):
 
     assert "".join(asyncio.run(collect())) == "Respuesta final."
 
+
+
+def test_a_failing_tool_does_not_lose_the_answer(monkeypatch):
+    """The real graph: the tool raises, the model is told, and the turn still ends with an answer."""
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage
+    from langchain_core.tools import tool
+
+    from agents import orchestrator
+
+    class Model(FakeMessagesListChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    class Router:
+        def get_model(self, **kwargs):
+            call = AIMessage(content="", tool_calls=[{"name": "broken", "args": {}, "id": "1"}])
+            return Model(responses=[call, AIMessage(content="No pude leer tus notas.")]), None
+
+    @tool
+    def broken() -> str:
+        """Fails."""
+        raise OSError("falta el modelo")
+
+    monkeypatch.setattr(orchestrator, "_ORCHESTRATOR", None)
+    monkeypatch.setattr(orchestrator, "build_orchestrator_tools", lambda: [broken])
+    monkeypatch.setattr(orchestrator, "get_model_router", Router)
+    final = orchestrator.get_orchestrator_graph().invoke(
+        {"messages": [("user", "busca en mis notas")]}, config={"configurable": {"thread_id": "broken-tool"}}
+    )
+    assert "falta el modelo" in final["messages"][-2].content
+    assert final["messages"][-1].content == "No pude leer tus notas."
+
+
+def test_a_failed_agent_marks_its_result_as_an_error(monkeypatch):
+    import pytest
+    from langchain_core.tools import ToolException
+
+    from agents import orchestrator_tools
+    from agents.subagent_runner import FailedRun
+
+    consult = orchestrator_tools._make_consult_tool("email", "unused:unused", "desc")
+    monkeypatch.setattr(orchestrator_tools, "invoke_subagent", lambda *a, **k: FailedRun("Error: tardó demasiado"))
+    with pytest.raises(ToolException, match="tardó demasiado"):
+        consult.invoke({"task": "x"})

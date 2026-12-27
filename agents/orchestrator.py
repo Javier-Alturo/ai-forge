@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import uuid
 from typing import Any, AsyncGenerator
 
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.tools import ToolException
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.errors import GraphRecursionError
-from langgraph.prebuilt import create_react_agent
+from langgraph.prebuilt import ToolNode, create_react_agent
 from ollama import ResponseError
 
 from agents.a2a_log import a2a_log
@@ -61,6 +63,15 @@ Para saludos o preguntas triviales, responde directamente sin herramientas.
 Si delegas, sintetiza la respuesta final."""
 
 
+def _tool_error(exc: Exception) -> str:
+    """A failing tool becomes a result the model can report. Raised, it would lose the whole answer and
+    leave the conversation with an unanswered tool call, which breaks its next turns too."""
+    if isinstance(exc, ToolException):  # already explained for the model by the tool
+        return str(exc)
+    log.error("Orchestrator tool failed", exc_info=exc)
+    return f"Error en la herramienta: {str(exc)[:300]}. No la repitas: dile al usuario qué falló."
+
+
 def get_orchestrator_graph():
     global _ORCHESTRATOR
     if _ORCHESTRATOR is None:
@@ -76,7 +87,7 @@ def get_orchestrator_graph():
 
         _ORCHESTRATOR = create_react_agent(
             llm,
-            tools=base_tools,
+            tools=ToolNode(base_tools, handle_tool_errors=_tool_error),
             prompt=ORCH_PROMPT,
             name="orchestrator_agent",
             checkpointer=_CHECKPOINTER,
@@ -235,18 +246,22 @@ def _text_parts(content) -> list[str]:
 
 
 async def arun_turn_stream(user_text: str, thread_id: str = "default") -> AsyncGenerator[str, None]:
-    """Versión streaming async del orquestador. Emite chunks de texto conforme el LLM los genera."""
+    """Versión streaming async del orquestador. Emite chunks de texto conforme el LLM los genera.
+
+    Lo síncrono (crear el grafo, llamar al modelo para dividir la petición) va en un hilo: si no,
+    el servidor no atiende a nadie más mientras tanto."""
     trace = uuid.uuid4().hex[:8]
     set_trace_id(trace)
 
     a2a_log("dashboard", "orchestrator", "stream_message", user_text)
-    app = get_orchestrator_graph()
+    app = await asyncio.to_thread(get_orchestrator_graph)
     config = with_tracing(
         {"configurable": {"thread_id": thread_id}, "recursion_limit": 25},
         name="orchestrator_turn", session_id=thread_id, tags=["orchestrator"],
     )
     full_response: list[str] = []
-    for position, task in enumerate(_independent_tasks(user_text.strip())):
+    tasks = await asyncio.to_thread(_independent_tasks, user_text.strip())
+    for position, task in enumerate(tasks):
         if position:
             full_response.append("\n\n")
             yield "\n\n"

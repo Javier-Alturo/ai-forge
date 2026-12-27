@@ -5,10 +5,11 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from langchain_core.tools import tool
+from langchain_core.tools import ToolException, tool
 
 from agents.a2a_log import a2a_log
 from agents.chroma_client import CHROMA_DIR, get_chroma_client
+from agents.llm import OLLAMA_NUM_CTX
 from agents.logger import get_logger
 
 log = get_logger("rag")
@@ -67,6 +68,7 @@ def _settings() -> None:
             model=os.environ.get("OLLAMA_MODEL", "qwen2.5:14b"),
             base_url=os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434"),
             request_timeout=120.0,
+            context_window=OLLAMA_NUM_CTX,  # si no, LlamaIndex pide el máximo del modelo (32K en qwen2.5)
         )
     except Exception:
         # Sin LLM configurado el índice sigue funcionando para recuperar fragmentos.
@@ -237,7 +239,7 @@ def rag_query_obsidian(question: str) -> str:
         return str(resp)
     except Exception as exc:
         log.exception("Obsidian RAG query failed")
-        return f"Error consultando Obsidian RAG: {exc}"
+        raise ToolException(f"Error consultando Obsidian RAG: {exc}") from exc
 
 
 def get_rag_tools():

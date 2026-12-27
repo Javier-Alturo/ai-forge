@@ -38,7 +38,7 @@ class SandboxManager:
         cfg = config or {}
         workspace = Path(cfg.get("sandbox_workspace", str(_DEFAULT_WORKSPACE)))
 
-        self.validator = ASTValidator()
+        self.validator = ASTValidator(allow_torch=cfg.get("allow_torch", False))
         limits = ResourceLimits(
             max_cpu_seconds=cfg.get("max_cpu_seconds", 30),
             max_memory_mb=cfg.get("max_memory_mb", 512),
