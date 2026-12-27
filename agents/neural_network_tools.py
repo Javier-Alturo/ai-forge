@@ -22,7 +22,7 @@ TRAIN_CODE_SYS = """Genera UN único script Python completo en un bloque markdow
 - Datos sintéticos: tensores aleatorios reproducibles (torch.manual_seed(42)).
 - Red pequeña (p.ej. MLP 32->16->1 o similar) y tarea de regresión MSE.
 - Entrene como máximo 5 épocas, batch razonable, imprime pérdida media por época.
-- Sin input(), sin descargar datasets externos, sin red/GPU.
+- Sin input(), sin descargar datasets externos, sin red/GPU, sin guardar ni cargar archivos (torch.save, torch.load).
 - Al final imprime una línea METRICS: loss_final=... epochs=...
 """
 
@@ -93,7 +93,7 @@ def build_neural_network_tools():
         design = _nn_design_impl(user_goal)
         code = _nn_generate_impl(design, user_goal)
         a2a_log("neural_network", "python_runner", "nn_run_training_script", code[:160])
-        run_out = run_python_code(code, timeout_sec=120)
+        run_out = run_python_code(code, timeout_sec=120, allow_torch=True)
         parts = [
             "=== Diseño ===\n" + design,
             "=== Código (extracto) ===\n" + code[:1200] + ("..." if len(code) > 1200 else ""),
@@ -126,7 +126,7 @@ def build_neural_network_tools():
         """
         code = _extract_python(python_code) if "```" in python_code else python_code.strip()
         a2a_log("neural_network", "python_runner", "nn_run_training_script", code[:160])
-        return run_python_code(code, timeout_sec=120)
+        return run_python_code(code, timeout_sec=120, allow_torch=True)
 
     @tool
     def nn_save_training_progress_to_memory(metrics_and_notes: str) -> str:
