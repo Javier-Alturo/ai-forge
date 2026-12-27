@@ -18,6 +18,25 @@ def _clean_env(monkeypatch):
     monkeypatch.delenv("AIFORGE_ALLOWED_APPS", raising=False)
 
 
+def _answer(monkeypatch, answer):
+    """The user's answer in the approval dialog; returns the actions that reached the machine."""
+    done = []
+    monkeypatch.setattr(cu.pyautogui, "confirm", lambda *a, **k: answer() if callable(answer) else answer)
+    monkeypatch.setattr(cu.pyautogui, "click", lambda **k: done.append("click"))
+    monkeypatch.setattr(cu.pyautogui, "write", lambda *a, **k: done.append("write"))
+    monkeypatch.setattr(cu.os, "startfile", lambda *a: done.append("open"), raising=False)
+    monkeypatch.setattr(cu.subprocess, "Popen", lambda *a, **k: done.append("open"))
+    return done
+
+
+def _act():
+    return [
+        cu.computer_click.invoke({"x": 1, "y": 2}),
+        cu.computer_type_text.invoke({"text": "hola"}),
+        cu.computer_open_app.invoke({"app_name": "notepad"}),
+    ]
+
+
 def _names(tools):
     return {t.name for t in tools}
 
@@ -43,8 +62,30 @@ def test_open_app_refuses_unlisted_or_commands(monkeypatch, app):
 
 
 def test_open_app_allows_listed(monkeypatch):
-    launched = []
-    monkeypatch.setattr(cu.os, "startfile", lambda *a: launched.append(a), raising=False)
-    monkeypatch.setattr(cu.subprocess, "Popen", lambda *a, **k: launched.append(a))
+    launched = _answer(monkeypatch, cu.APPROVE)
     assert cu.computer_open_app.invoke({"app_name": "Notepad"}).startswith("Lanzado")
     assert len(launched) == 1
+
+
+def test_approved_actions_run(monkeypatch):
+    done = _answer(monkeypatch, cu.APPROVE)
+    _act()
+    assert done == ["click", "write", "open"]
+
+
+def _no_desktop():
+    raise RuntimeError("no display")
+
+
+@pytest.mark.parametrize("answer", ["No permitir", None, _no_desktop])
+def test_nothing_runs_without_approval(monkeypatch, answer):
+    done = _answer(monkeypatch, answer)
+    assert _act() == [cu.REFUSED] * 3
+    assert done == []
+
+
+def test_a_late_approval_does_not_count(monkeypatch):
+    done = _answer(monkeypatch, cu.APPROVE)
+    monkeypatch.setattr(cu, "APPROVAL_TTL_S", -1)
+    assert _act() == [cu.REFUSED] * 3
+    assert done == []

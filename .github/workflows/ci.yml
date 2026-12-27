@@ -58,3 +58,9 @@ jobs:
 
       - name: Sandbox tests
         run: python -m pytest tests/sandbox tests/test_sandbox.py tests/test_skillforge_tools.py -q -rs
+
+      # PyAutoGUI needs a desktop to import, which the Linux runner does not have.
+      - name: Computer use tests
+        run: |
+          pip install pyautogui pillow
+          python -m pytest tests/test_computer_use_policy.py -q -rs

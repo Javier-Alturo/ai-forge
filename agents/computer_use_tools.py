@@ -3,6 +3,7 @@
 Seguridad: por defecto el agente solo puede MIRAR la pantalla (captura + localizar).
 Clic, teclado, mover el mouse y abrir apps requieren AIFORGE_ALLOW_COMPUTER_USE=1.
 Abrir apps solo acepta nombres de AIFORGE_ALLOWED_APPS (nunca rutas ni comandos).
+Además, cada clic, escritura o app abierta espera a que el usuario la apruebe en una ventana (_approved).
 """
 
 from __future__ import annotations
@@ -13,6 +14,8 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 
 import httpx
 import pyautogui
@@ -24,6 +27,11 @@ VISION_MODEL = os.environ.get("OLLAMA_VISION_MODEL", "llava")
 
 DEFAULT_ALLOWED_APPS = "notepad,calc,mspaint"
 
+APPROVE = "Permitir"
+APPROVAL_TTL_S = 60  # una respuesta más tardía no cuenta: el agente ya pudo haber superado su tiempo máximo
+REFUSED = "⛔ El usuario no aprobó esta acción. No la repitas: pregúntale qué quiere hacer."
+_approval_lock = threading.Lock()  # una ventana a la vez; ninguna otra acción corre mientras se decide
+
 
 def control_allowed() -> bool:
     return os.environ.get("AIFORGE_ALLOW_COMPUTER_USE", "").strip() == "1"
@@ -32,6 +40,19 @@ def control_allowed() -> bool:
 def allowed_apps() -> set[str]:
     raw = os.environ.get("AIFORGE_ALLOWED_APPS", DEFAULT_ALLOWED_APPS)
     return {x.strip().lower() for x in raw.split(",") if x.strip()}
+
+
+def _approved(action: str) -> bool:
+    """Pregunta al usuario en una ventana del escritorio. Todo lo que no sea "Permitir" a tiempo es un no."""
+    start = time.monotonic()
+    try:
+        answer = pyautogui.confirm(f"AI-Forge quiere:\n\n{action}", "AI-Forge pide permiso", [APPROVE, "No permitir"])
+    except Exception as exc:  # noqa: BLE001 — sin ventana no hay aprobación
+        a2a_log("computer_use", "policy", "approval_failed", str(exc)[:200])
+        return False
+    approved = answer == APPROVE and time.monotonic() - start <= APPROVAL_TTL_S
+    a2a_log("computer_use", "policy", "approved" if approved else "refused", action[:120])
+    return approved
 
 
 def _screenshot_b64() -> str:
@@ -65,7 +86,10 @@ def computer_screenshot(question: str = "Describe brevemente lo que ves en la pa
 def computer_click(x: int, y: int, button: str = "left") -> str:
     """Hace clic en coordenadas de pantalla (píxeles). button: left, right o middle."""
     a2a_log("computer_use", "pyautogui", "click", f"{x},{y}")
-    pyautogui.click(x=int(x), y=int(y), button=button)
+    with _approval_lock:
+        if not _approved(f"Hacer clic en ({x}, {y}) con el botón {button}"):
+            return REFUSED
+        pyautogui.click(x=int(x), y=int(y), button=button)
     return f"Clic en ({x}, {y}) botón={button}."
 
 
@@ -73,7 +97,11 @@ def computer_click(x: int, y: int, button: str = "left") -> str:
 def computer_type_text(text: str, interval: float = 0.02) -> str:
     """Escribe texto como si fuera teclado (PyAutoGUI; mejor con ASCII)."""
     a2a_log("computer_use", "pyautogui", "type", text[:80])
-    pyautogui.write(text, interval=float(interval))
+    with _approval_lock:
+        hidden = f"\n[... {len(text) - 800} caracteres más que no caben aquí]" if len(text) > 800 else ""
+        if not _approved(f"Escribir este texto ({len(text)} caracteres):\n{text[:800]}{hidden}"):
+            return REFUSED
+        pyautogui.write(text, interval=float(interval))
     return f"Escritos {len(text)} caracteres."
 
 
@@ -92,10 +120,13 @@ def computer_open_app(app_name: str) -> str:
     name = app_name.strip().lower()
     if name not in allowed_apps() or not re.fullmatch(r"[a-z0-9_.-]+", name):
         return f"⛔ App no permitida: {app_name}. Permitidas: {', '.join(sorted(allowed_apps()))}"
-    if sys.platform == "win32":
-        os.startfile(name)  # type: ignore[attr-defined]
-    else:
-        subprocess.Popen([name], shell=False)
+    with _approval_lock:
+        if not _approved(f"Abrir la aplicación {name}"):
+            return REFUSED
+        if sys.platform == "win32":
+            os.startfile(name)  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen([name], shell=False)
     return f"Lanzado: {name}"
 
 
