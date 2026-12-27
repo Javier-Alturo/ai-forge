@@ -16,6 +16,10 @@ LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "local").strip().lower()
 
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:14b")
 OLLAMA_BASE = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+# Ollama puede usar solo 4096 tokens por defecto y recorta en silencio lo que no cabe, empezando por el
+# principio. El orquestador gasta unos 2400 en instrucciones y herramientas: una charla larga las perdía.
+# Todos los clientes usan el mismo valor, porque Ollama recarga el modelo cuando cambia.
+OLLAMA_NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
 
 ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
 
@@ -61,4 +65,4 @@ def _cloud_llm(model: str, temperature: float) -> BaseChatModel:
 def _local_llm(model: str, base_url: str, temperature: float) -> BaseChatModel:
     from langchain_ollama import ChatOllama
 
-    return ChatOllama(model=model, base_url=base_url, temperature=temperature)
+    return ChatOllama(model=model, base_url=base_url, temperature=temperature, num_ctx=OLLAMA_NUM_CTX)

@@ -9,6 +9,7 @@ from langchain_core.tools import tool
 
 from agents.a2a_log import a2a_log
 from agents.chroma_client import CHROMA_DIR, get_chroma_client
+from agents.llm import OLLAMA_NUM_CTX
 from agents.logger import get_logger
 
 log = get_logger("rag")
@@ -24,8 +25,6 @@ try:  # chromadb >= 0.6 lanza NotFoundError; versiones anteriores, ValueError
 except ImportError:
     _COLLECTION_MISSING = (ValueError,)
 _EMBED = os.environ.get("MEMORY_EMBED_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
-# Sin este valor LlamaIndex pide a Ollama el contexto máximo del modelo (32K en qwen2.5), que ocupa varios GB más.
-_NUM_CTX = int(os.environ.get("OLLAMA_RAG_NUM_CTX", "8192"))
 OBSIDIAN_COLLECTION = "obsidian_knowledge"
 OBSIDIAN_VAULT = Path(os.environ.get("OBSIDIAN_VAULT_PATH", ""))
 
@@ -69,7 +68,7 @@ def _settings() -> None:
             model=os.environ.get("OLLAMA_MODEL", "qwen2.5:14b"),
             base_url=os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434"),
             request_timeout=120.0,
-            context_window=_NUM_CTX,
+            context_window=OLLAMA_NUM_CTX,  # si no, LlamaIndex pide el máximo del modelo (32K en qwen2.5)
         )
     except Exception:
         # Sin LLM configurado el índice sigue funcionando para recuperar fragmentos.

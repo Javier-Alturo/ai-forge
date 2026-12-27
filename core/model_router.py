@@ -149,12 +149,15 @@ class ModelRouter:
         import os
 
         from langchain_ollama import ChatOllama
+
+        from agents.llm import OLLAMA_NUM_CTX
         base_url = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
         return ChatOllama(
             model=self.local_model_name,
             base_url=base_url,
             timeout=self.local_timeout,
             temperature=temperature,
+            num_ctx=OLLAMA_NUM_CTX,
         )
 
     def _get_cloud_model(self):
