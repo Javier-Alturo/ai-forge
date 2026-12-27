@@ -42,6 +42,10 @@ class SubagentError(RuntimeError):
     """A sub-agent finished with status="error"."""
 
 
+class FailedRun(str):
+    """What invoke_subagent returns when the agent gave no answer: the text says why."""
+
+
 class AgentCancelledError(RuntimeError):
     """The agent passed its hard timeout and must not start anything else."""
 
@@ -145,7 +149,7 @@ def _attempt(fn: Callable[[], Any], name: str, soft_s: float, hard_s: float) -> 
 def invoke_subagent(name: str, getter: Callable[[], Any], task: str, parent_config: dict | None = None) -> str:
     cfg = get_agent_config(name)
     if not cfg.enabled:
-        return f"Error: El agente {name} está deshabilitado por configuración."
+        return FailedRun(f"Error: El agente {name} está deshabilitado por configuración.")
 
     start_time = time.time()
     a2a_log("orchestrator", name, "invoke_subgraph", task)
@@ -161,19 +165,19 @@ def invoke_subagent(name: str, getter: Callable[[], Any], task: str, parent_conf
         if status == "timeout":
             stop.cancelled.set()
             a2a_log(name, "orchestrator", "timeout_hard", f"Detenido tras {cfg.hard_s}s, sin reintento")
-            return (
+            return FailedRun(
                 f"Error: El agente {name} superó el tiempo máximo de {cfg.hard_s}s y se detuvo. La acción que estaba "
                 "en curso pudo completarse: no la repitas; avisa al usuario para que lo verifique."
             )
         if stop.tool_started:
             a2a_log(name, "orchestrator", "subgraph_error", f"{value} (sin reintento: ya había usado herramientas)")
-            return (
+            return FailedRun(
                 f"Error en agente {name}: {value}. Ya había usado herramientas, así que alguna acción pudo "
                 "completarse: no la repitas; avisa al usuario para que lo verifique."
             )
         if attempt == MAX_ATTEMPTS:
             a2a_log(name, "orchestrator", "subgraph_error", str(value))
-            return f"Error en agente {name}: {value}"
+            return FailedRun(f"Error en agente {name}: {value}")
         a2a_log(name, "orchestrator", "subgraph_error_retry", f"Intento {attempt} falló: {value}. Reintentando...")
 
     text = str(value) if isinstance(agent, AgentBase) else extract_final_ai_text(value)

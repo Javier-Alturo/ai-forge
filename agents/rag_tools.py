@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from langchain_core.tools import tool
+from langchain_core.tools import ToolException, tool
 
 from agents.a2a_log import a2a_log
 from agents.chroma_client import CHROMA_DIR, get_chroma_client
@@ -239,7 +239,7 @@ def rag_query_obsidian(question: str) -> str:
         return str(resp)
     except Exception as exc:
         log.exception("Obsidian RAG query failed")
-        return f"Error consultando Obsidian RAG: {exc}"
+        raise ToolException(f"Error consultando Obsidian RAG: {exc}") from exc
 
 
 def get_rag_tools():

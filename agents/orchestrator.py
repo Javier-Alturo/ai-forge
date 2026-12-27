@@ -8,6 +8,7 @@ import uuid
 from typing import Any, AsyncGenerator
 
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.tools import ToolException
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.errors import GraphRecursionError
 from langgraph.prebuilt import ToolNode, create_react_agent
@@ -65,6 +66,8 @@ Si delegas, sintetiza la respuesta final."""
 def _tool_error(exc: Exception) -> str:
     """A failing tool becomes a result the model can report. Raised, it would lose the whole answer and
     leave the conversation with an unanswered tool call, which breaks its next turns too."""
+    if isinstance(exc, ToolException):  # already explained for the model by the tool
+        return str(exc)
     log.error("Orchestrator tool failed", exc_info=exc)
     return f"Error en la herramienta: {str(exc)[:300]}. No la repitas: dile al usuario qué falló."
 

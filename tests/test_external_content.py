@@ -128,3 +128,11 @@ def test_graph_shows_the_model_the_guarded_text_and_stores_the_original(monkeypa
     stored = [m for m in final["messages"] if isinstance(m, ToolMessage)]
     assert stored[0].content == POISONED
     assert final["messages"][-1].content == "Tienes la factura 8812 vencida."
+
+
+def test_a_failed_source_is_reported_not_read_as_empty():
+    """The reader answers "no data" to an error, and the user was told that nothing was found."""
+    failed = ToolMessage(content="Error en la herramienta: sin conexión", name=EMAIL, tool_call_id="e1", status="error")
+    reader = Reader()
+    shown = external_content.guard_messages([ASK, failed], reader, "reader")[-1].content
+    assert "sin conexión" in shown and "CONTENIDO EXTERNO" in shown

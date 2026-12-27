@@ -133,3 +133,16 @@ def test_a_failing_tool_does_not_lose_the_answer(monkeypatch):
     )
     assert "falta el modelo" in final["messages"][-2].content
     assert final["messages"][-1].content == "No pude leer tus notas."
+
+
+def test_a_failed_agent_marks_its_result_as_an_error(monkeypatch):
+    import pytest
+    from langchain_core.tools import ToolException
+
+    from agents import orchestrator_tools
+    from agents.subagent_runner import FailedRun
+
+    consult = orchestrator_tools._make_consult_tool("email", "unused:unused", "desc")
+    monkeypatch.setattr(orchestrator_tools, "invoke_subagent", lambda *a, **k: FailedRun("Error: tardó demasiado"))
+    with pytest.raises(ToolException, match="tardó demasiado"):
+        consult.invoke({"task": "x"})
